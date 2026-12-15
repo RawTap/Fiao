@@ -15,6 +15,9 @@
     sellerData: null,
     buyerData: null,
     activeFotoId: null,
+    routeSeq: 0,
+    uploadingFoto: false,
+    cobroSubmitting: false,
     selectedItemIds: new Set(),
     drawMode: false,
     drawingBox: null,
@@ -168,6 +171,7 @@
 
   // ---------------- HOME VIEW ----------------
   async function loadHomeView() {
+    const seq = state.routeSeq;
     state.view = "home";
     el("view-home").classList.remove("hidden");
     el("view-seller").classList.add("hidden");
@@ -176,9 +180,11 @@
     renderMyPuestos();
     try {
       const data = await apiFetch("/api/puestos");
+      if (seq !== state.routeSeq) return;
       setDemoMode(data.demo_mode);
       renderExamplePuestos(data.puestos || []);
     } catch (err) {
+      if (seq !== state.routeSeq) return;
       showToast(err.message, "error");
     }
   }
@@ -544,6 +550,7 @@
 
   // ---------------- SELLER VIEW ----------------
   async function loadSellerView(puestoId, token) {
+    const seq = state.routeSeq;
     state.view = "seller";
     state.puestoId = puestoId;
     state.editToken = token;
@@ -562,23 +569,28 @@
     }
 
     await refreshSellerData();
+    if (seq !== state.routeSeq) return;
 
     state.sellerPollTimer = window.setInterval(() => {
-      if (document.visibilityState === "hidden" || state.drawingBox) return;
+      if (document.visibilityState === "hidden" || state.drawingBox || state.uploadingFoto) return;
       refreshSellerData(true);
     }, 2000);
   }
 
   async function refreshSellerData(silent) {
+    if (silent && state.uploadingFoto) return;
+    const seq = state.routeSeq;
     try {
       const data = await apiFetch(
         "/api/puestos/" + encodeURIComponent(state.puestoId) + "/ventas",
         { headers: { "X-Edit-Token": state.editToken } }
       );
+      if (seq !== state.routeSeq || (silent && state.uploadingFoto)) return;
       setDemoMode(data.demo_mode);
       state.sellerData = data;
       renderSellerView(data);
     } catch (err) {
+      if (seq !== state.routeSeq) return;
       if (!silent) showToast(err.message, "error");
     }
   }
@@ -605,7 +617,7 @@
     if (fotos.length >= 6) {
       addFotoBtn.disabled = true;
       addFotoBtn.textContent = "Límite 6 fotos";
-    } else if (addFotoBtn.textContent !== "Subiendo foto...") {
+    } else if (!state.uploadingFoto) {
       addFotoBtn.disabled = false;
       addFotoBtn.textContent = "+ Agregar otra foto";
     }
@@ -991,6 +1003,7 @@
   }
 
   async function loadBuyerView(puestoId) {
+    const seq = state.routeSeq;
     state.view = "buyer";
     state.puestoId = puestoId;
     state.activeFotoId = null;
@@ -1002,17 +1015,20 @@
     el("view-buyer").classList.remove("hidden");
 
     await refreshBuyerData();
+    if (seq !== state.routeSeq) return;
 
     try {
       const savedId = sessionStorage.getItem(openCobroStorageKey(puestoId));
       if (savedId) {
         const cobro = await apiFetch("/api/cobros/" + encodeURIComponent(savedId));
+        if (seq !== state.routeSeq) return;
         if (!isTerminalCobroEstado(cobro.estado)) {
           openCobroModal(cobro);
         } else {
           clearOpenCobroId(puestoId);
           if (cobro.estado === "pagado") {
             await refreshBuyerData(true);
+            if (seq !== state.routeSeq) return;
             showToast("¡Pago CoDi confirmado!", "ok");
           }
         }
@@ -1021,6 +1037,7 @@
       clearOpenCobroId(puestoId);
     }
 
+    if (seq !== state.routeSeq) return;
     state.buyerPollTimer = window.setInterval(() => {
       if (document.visibilityState === "hidden") return;
       refreshBuyerData(true);
@@ -1028,8 +1045,10 @@
   }
 
   async function refreshBuyerData(silent) {
+    const seq = state.routeSeq;
     try {
       const data = await apiFetch("/api/puestos/" + encodeURIComponent(state.puestoId));
+      if (seq !== state.routeSeq) return;
       setDemoMode(data.demo_mode);
       state.puestoData = data;
 
@@ -1043,6 +1062,7 @@
 
       renderBuyerView(data);
     } catch (err) {
+      if (seq !== state.routeSeq) return;
       if (!silent) showToast(err.message, "error");
     }
   }
@@ -1173,10 +1193,25 @@
 
   // ---------------- CHECKOUT & POLLING ----------------
   async function startCobro(metodo, telefono) {
+    if (state.cobroSubmitting) return;
     const itemIds = Array.from(state.selectedItemIds);
     if (!itemIds.length) {
       showToast("Selecciona al menos un artículo", "error");
       return;
+    }
+
+    const payQrBtn = el("pay-qr-btn");
+    const payPushBtn = el("pay-push-open-btn");
+    const pushSubmitBtn = el("push-submit-btn");
+    state.cobroSubmitting = true;
+    payQrBtn.disabled = true;
+    payPushBtn.disabled = true;
+    pushSubmitBtn.disabled = true;
+    if (metodo === "qr") {
+      payQrBtn.textContent = "Generando cobro...";
+    } else {
+      payPushBtn.textContent = "Enviando...";
+      pushSubmitBtn.textContent = "Enviando...";
     }
 
     try {
@@ -1196,6 +1231,14 @@
     } catch (err) {
       showToast(err.message, "error");
       refreshBuyerData(true);
+    } finally {
+      state.cobroSubmitting = false;
+      payQrBtn.disabled = false;
+      payPushBtn.disabled = false;
+      pushSubmitBtn.disabled = false;
+      payQrBtn.textContent = "Pagar con CoDi QR";
+      payPushBtn.textContent = "CoDi Push (Celular)";
+      pushSubmitBtn.textContent = "Enviar mensaje de cobro CoDi";
     }
   }
 
@@ -1309,8 +1352,10 @@
   async function pollActiveCobro() {
     if (!state.activeCobro || document.visibilityState === "hidden") return;
     const cobroId = state.activeCobro.id;
+    const seq = state.routeSeq;
     try {
       const updated = await apiFetch("/api/cobros/" + encodeURIComponent(cobroId));
+      if (seq !== state.routeSeq || !state.activeCobro || state.activeCobro.id !== cobroId) return;
       state.activeCobro = updated;
       renderCobroModal(updated);
 
@@ -1330,6 +1375,8 @@
   // ---------------- ROUTER & EVENT WIRING ----------------
   function routeCurrentUrl() {
     stopAllTimers();
+    state.routeSeq += 1;
+    state.uploadingFoto = false;
     const path = window.location.pathname;
     const params = new URLSearchParams(window.location.search);
 
@@ -1422,6 +1469,7 @@
     });
 
     el("seller-add-foto-input").addEventListener("change", async (ev) => {
+      if (state.uploadingFoto) return;
       const input = ev.target;
       const file = input.files && input.files[0];
       if (!file) return;
@@ -1431,7 +1479,9 @@
         return;
       }
 
+      const seq = state.routeSeq;
       const btn = el("seller-add-foto-btn");
+      state.uploadingFoto = true;
       btn.disabled = true;
       btn.textContent = "Subiendo foto...";
       try {
@@ -1445,8 +1495,11 @@
             body: fd,
           }
         );
+        if (seq !== state.routeSeq) return;
         state.activeFotoId = added.foto ? added.foto.id : state.activeFotoId;
+        state.uploadingFoto = false;
         await refreshSellerData();
+        if (seq !== state.routeSeq) return;
         const detectedCount = (added.items || []).length;
         if (detectedCount > 0) {
           showToast(
@@ -1460,12 +1513,13 @@
           );
         }
       } catch (err) {
-        showToast(err.message, "error");
+        if (seq === state.routeSeq) showToast(err.message, "error");
       } finally {
+        state.uploadingFoto = false;
         input.value = "";
         btn.disabled = false;
         btn.textContent = "+ Agregar otra foto";
-        if (state.sellerData) renderSellerView(state.sellerData);
+        if (seq === state.routeSeq && state.sellerData) renderSellerView(state.sellerData);
       }
     });
 

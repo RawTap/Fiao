@@ -295,7 +295,6 @@ def _format_item_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 AUTO_RESET_EXAMPLE_GRACE_SECONDS = 30
-STALE_EXAMPLE_HOLD_SECONDS = 90
 
 
 def reset_example_puestos(
@@ -375,7 +374,6 @@ def reset_example_puestos(
                         reset_puestos += 1
                         restored_items += cur.rowcount
                 else:
-                    changed_for_puesto = 0
                     cur = conn.execute(
                         """
                         UPDATE items
@@ -386,36 +384,9 @@ def reset_example_puestos(
                         """,
                         (pid,),
                     )
-                    changed_for_puesto += cur.rowcount
-
-                    stale_cobros = conn.execute(
-                        """
-                        SELECT id FROM cobros
-                        WHERE puesto_id = ? AND estado = 'pendiente' AND created_at <= ?;
-                        """,
-                        (pid, now - STALE_EXAMPLE_HOLD_SECONDS),
-                    ).fetchall()
-                    for sc in stale_cobros:
-                        sc_id = int(sc["id"])
-                        conn.execute(
-                            "UPDATE cobros SET estado = 'expirado' WHERE id = ? AND estado = 'pendiente';",
-                            (sc_id,),
-                        )
-                        cur_hold = conn.execute(
-                            """
-                            UPDATE items
-                            SET estado = 'disponible',
-                                apartado_hasta = NULL,
-                                apartado_cobro_id = NULL
-                            WHERE apartado_cobro_id = ? AND estado = 'apartado';
-                            """,
-                            (sc_id,),
-                        )
-                        changed_for_puesto += cur_hold.rowcount
-
-                    if changed_for_puesto > 0:
+                    if cur.rowcount > 0:
                         reset_puestos += 1
-                        restored_items += changed_for_puesto
+                        restored_items += cur.rowcount
 
     return {
         "reset_puestos": reset_puestos,

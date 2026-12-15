@@ -14,14 +14,17 @@ from io import BytesIO
 from pathlib import Path
 
 import httpx
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from standardwebhooks.webhooks import Webhook
+from starlette.requests import Request
 
 from app.config import BASE_DIR, Settings
 from app.db import immediate_tx, init_db, open_db
 from app.main import create_app
-from app.pey_client import PeyClient, sanitize_concept
+from app.pey_client import PeyClient, parse_date_paid, sanitize_concept
+from app.rate_limit import SlidingWindowRateLimiter
 
 TEST_WEBHOOK_SECRET = "whsec_" + base64.b64encode(b"fiao-test-secret-32-bytes-key!!!").decode("ascii")
 
@@ -1115,3 +1118,163 @@ def test_multi_photo_puesto_cross_photo_cart_and_legacy_migration(tmp_path: Path
         )
         assert r_limit.status_code == 400
         assert "Máximo 6 fotos" in r_limit.json()["detail"]
+
+
+def test_webhook_iso8601_and_ms_date_paid_parsing(tmp_path: Path) -> None:
+    assert parse_date_paid(1797300000) == 1797300000
+    assert parse_date_paid(1797300000123) == 1797300000
+    assert parse_date_paid("2026-12-15T01:58:54.123Z") == int(
+        datetime(2026, 12, 15, 1, 58, 54, tzinfo=timezone.utc).timestamp()
+    )
+    assert parse_date_paid("") is None
+    assert parse_date_paid("not-a-date") is None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/codi/qr":
+            return httpx.Response(201, json={"id": "qr_iso_1", "qrString": "QR_ISO_1"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    settings = _make_settings(tmp_path, demo_mode=True)
+    pey = PeyClient(
+        api_key="pey_test_dummy",
+        base_url="https://api.pey.mx",
+        transport=httpx.MockTransport(handler),
+    )
+    app = create_app(settings=settings, pey_client=pey)
+
+    with TestClient(app) as client:
+        puesto = client.get("/api/puestos/bazar-osos").json()
+        item_id = puesto["items"][0]["id"]
+        cobro = client.post(
+            "/api/cobros",
+            json={"puesto_id": "bazar-osos", "item_ids": [item_id], "metodo": "qr"},
+        ).json()
+
+        wh = {
+            "type": "codi.qr.payment_received",
+            "transactionId": "TX_ISO_DATE_1",
+            "codiQrId": cobro["pey_id"],
+            "amount": 0.01,
+            "numRef": cobro["num_ref"],
+            "datePaid": "2026-12-15T01:58:54.123Z",
+            "metadata": {"externalMetadata": {"cobro_id": str(cobro["id"])}},
+        }
+        raw_wh, hdr_wh = _sign_webhook(wh, msg_id="msg_iso_date_1")
+        r_wh = client.post("/webhooks/pey", content=raw_wh, headers=hdr_wh)
+        assert r_wh.status_code == 200
+        assert r_wh.json()["resultado"] == "aplicado"
+
+        with open_db(settings.db_path) as conn:
+            row = conn.execute(
+                "SELECT date_paid FROM pagos_webhook WHERE transaction_id = 'TX_ISO_DATE_1';"
+            ).fetchone()
+            assert row is not None
+            assert int(row["date_paid"]) == int(
+                datetime(2026, 12, 15, 1, 58, 54, tzinfo=timezone.utc).timestamp()
+            )
+
+
+def test_example_reset_reconciles_qr_and_preserves_active_hold(tmp_path: Path) -> None:
+    paid_state = {"paid": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/codi/qr":
+            return httpx.Response(201, json={"id": "qr_reset_rec_1", "qrString": "QR_REC_RESET"})
+        if request.method == "GET" and request.url.path == "/transaction/codi/qr/qr_reset_rec_1":
+            if not paid_state["paid"]:
+                return httpx.Response(200, json={"items": [], "nextToken": None})
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": "TX_RECON_BEFORE_RESET",
+                            "status": "PAID",
+                            "amount": 0.01,
+                            "datePaid": "2026-12-15T02:00:00Z",
+                            "metadata": {"externalMetadata": {"cobro_id": "1"}},
+                        }
+                    ],
+                    "nextToken": None,
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    settings = _make_settings(tmp_path, demo_mode=True)
+    pey = PeyClient(
+        api_key="pey_test_dummy",
+        base_url="https://api.pey.mx",
+        transport=httpx.MockTransport(handler),
+    )
+    app = create_app(settings=settings, pey_client=pey)
+
+    with TestClient(app) as client:
+        puesto = client.get("/api/puestos/bazar-osos").json()
+        item_id = puesto["items"][0]["id"]
+        cobro = client.post(
+            "/api/cobros",
+            json={"puesto_id": "bazar-osos", "item_ids": [item_id], "metodo": "qr"},
+        ).json()
+
+        # Backdate created_at by 120s (still well inside 600s expira_en)
+        with open_db(settings.db_path) as conn:
+            with immediate_tx(conn):
+                conn.execute(
+                    "UPDATE cobros SET created_at = created_at - 120 WHERE id = ?;",
+                    (cobro["id"],),
+                )
+
+        # Manual reset while cobro is still active & unpaid must NOT expire the other judge's hold
+        r_reset1 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        assert r_reset1.status_code == 200
+        assert r_reset1.json()["restored_items"] == 0
+        assert client.get(f"/api/cobros/{cobro['id']}").json()["estado"] == "pendiente"
+        item_state = next(
+            it["estado"] for it in client.get("/api/puestos/bazar-osos").json()["items"] if it["id"] == item_id
+        )
+        assert item_state == "apartado"
+
+        # Now Pey reports the QR as PAID (webhook not yet received) after throttle window: reset reconciles QR FIRST, then restores item
+        paid_state["paid"] = True
+        with open_db(settings.db_path) as conn:
+            with immediate_tx(conn):
+                conn.execute("UPDATE cobros SET last_reconcile_at = 0 WHERE id = ?;", (cobro["id"],))
+        r_reset2 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        assert r_reset2.status_code == 200
+        assert r_reset2.json()["restored_items"] == 1
+
+        assert client.get(f"/api/cobros/{cobro['id']}").json()["estado"] == "pagado"
+        item_state_after = next(
+            it["estado"] for it in client.get("/api/puestos/bazar-osos").json()["items"] if it["id"] == item_id
+        )
+        assert item_state_after == "disponible"
+
+        with open_db(settings.db_path) as conn:
+            pw = conn.execute(
+                "SELECT resultado FROM pagos_webhook WHERE transaction_id = 'TX_RECON_BEFORE_RESET';"
+            ).fetchone()
+            assert pw is not None and pw["resultado"] == "aplicado"
+
+
+def test_rate_limiter_uses_rightmost_forwarded_ip() -> None:
+    limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=60)
+
+    def make_req(xff: str) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "headers": [(b"x-forwarded-for", xff.encode("ascii"))],
+                "client": ("100.64.0.1", 12345),
+            }
+        )
+
+    limiter.check(make_req("10.0.0.1, 198.51.100.7"))
+    limiter.check(make_req("10.0.0.2, 198.51.100.7"))
+    try:
+        limiter.check(make_req("10.0.0.3, 198.51.100.7"))
+        raise AssertionError("Expected HTTPException 429 when rotating spoofed left IP")
+    except HTTPException as exc:
+        assert exc.status_code == 429
+
+    # Different real rightmost IP gets its own bucket
+    limiter.check(make_req("10.0.0.1, 198.51.100.8"))

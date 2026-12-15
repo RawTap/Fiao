@@ -11,7 +11,7 @@ from typing import Any
 from standardwebhooks.webhooks import Webhook, WebhookVerificationError
 
 from app.db import apply_verified_payment
-from app.pey_client import amount_to_centavos
+from app.pey_client import amount_to_centavos, parse_date_paid
 
 logger = logging.getLogger("fiao.webhooks")
 
@@ -77,7 +77,7 @@ def process_pey_webhook(
         transaction_id=str(tx_id),
         webhook_id=webhook_id,
         amount_centavos=amount_to_centavos(amount),
-        date_paid=int(date_paid) if date_paid is not None else None,
+        date_paid=parse_date_paid(date_paid),
         cobro_id_hint=cobro_id_hint,
         pey_id_hint=str(pey_id_hint) if pey_id_hint else None,
         num_ref_hint=str(num_ref_hint) if num_ref_hint else None,

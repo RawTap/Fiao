@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import unicodedata
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -47,6 +49,31 @@ def amount_to_centavos(value: int | float | str | Decimal) -> int:
 def centavos_to_pey_amount(centavos: int) -> float:
     """Convert integer centavos to MXN float with 2 decimal places."""
     return float((Decimal(centavos) / Decimal(100)).quantize(Decimal("0.01")))
+
+
+def parse_date_paid(value: Any) -> int | None:
+    """Parse Pey datePaid (epoch s, epoch ms, or ISO-8601 string) safely to Unix seconds."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        if not math.isfinite(float(value)):
+            return None
+        ts = int(value)
+        return ts // 1000 if ts > 10_000_000_000 else ts
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", raw):
+        ts = int(float(raw))
+        return ts // 1000 if ts > 10_000_000_000 else ts
+    iso = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
 
 
 class PeyClient:
@@ -204,7 +231,7 @@ class PeyClient:
                 {
                     "transaction_id": str(tx_id),
                     "amount_centavos": amount_to_centavos(item["amount"]),
-                    "date_paid": item.get("datePaid"),
+                    "date_paid": parse_date_paid(item.get("datePaid")),
                     "cobro_id_hint": ext_meta.get("cobro_id"),
                 }
             )

@@ -23,8 +23,9 @@ class SlidingWindowRateLimiter:
 
     def _client_key(self, request: Request) -> str:
         forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            raw_ip = forwarded.split(",")[0].strip()
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if parts:
+            raw_ip = parts[-1]
         elif request.client is not None:
             raw_ip = request.client.host or "unknown"
         else:

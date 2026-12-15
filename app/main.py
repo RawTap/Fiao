@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import secrets
@@ -220,6 +221,7 @@ def create_app(
     ):
         reset_limiter.check(request)
         target_id = body.puesto_id if body else None
+        await reconcile_pending_qr_cobros(puesto_id=target_id)
         try:
             result = reset_example_puestos(
                 cfg.db_path,
@@ -253,7 +255,8 @@ def create_app(
         edit_token = secrets.token_urlsafe(24)
 
         try:
-            pil_img, width, height, filename = process_and_save_image(
+            pil_img, width, height, filename = await asyncio.to_thread(
+                process_and_save_image,
                 raw_bytes,
                 uploads_dir=cfg.uploads_dir,
                 puesto_id=puesto_id,
@@ -261,21 +264,25 @@ def create_app(
         except InvalidImageError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        detections = await cv_engine.segment(pil_img)
-        polygons = [d.polygon for d in detections]
+        try:
+            detections = await cv_engine.segment(pil_img)
+            polygons = [d.polygon for d in detections]
 
-        puesto = create_puesto(
-            cfg.db_path,
-            puesto_id=puesto_id,
-            nombre=clean_nombre,
-            imagen_path=filename,
-            imagen_width=width,
-            imagen_height=height,
-            edit_token=edit_token,
-            initial_polygons=polygons,
-            publicado=False,
-            es_ejemplo=False,
-        )
+            puesto = create_puesto(
+                cfg.db_path,
+                puesto_id=puesto_id,
+                nombre=clean_nombre,
+                imagen_path=filename,
+                imagen_width=width,
+                imagen_height=height,
+                edit_token=edit_token,
+                initial_polygons=polygons,
+                publicado=False,
+                es_ejemplo=False,
+            )
+        except Exception:
+            (cfg.uploads_dir / filename).unlink(missing_ok=True)
+            raise
         puesto["cv_mode"] = cv_engine.mode
         puesto["demo_mode"] = cfg.demo_mode
         return puesto
@@ -313,7 +320,8 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         try:
-            pil_img, width, height, filename = process_and_save_image(
+            pil_img, width, height, filename = await asyncio.to_thread(
+                process_and_save_image,
                 raw_bytes,
                 uploads_dir=cfg.uploads_dir,
                 puesto_id=puesto_id,
@@ -322,10 +330,10 @@ def create_app(
         except InvalidImageError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        detections = await cv_engine.segment(pil_img)
-        polygons = [d.polygon for d in detections]
-
         try:
+            detections = await cv_engine.segment(pil_img)
+            polygons = [d.polygon for d in detections]
+
             result = add_foto_to_puesto(
                 cfg.db_path,
                 puesto_id=puesto_id,
@@ -344,6 +352,9 @@ def create_app(
         except PhotoLimitError as exc:
             (cfg.uploads_dir / filename).unlink(missing_ok=True)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception:
+            (cfg.uploads_dir / filename).unlink(missing_ok=True)
+            raise
 
         result["cv_mode"] = cv_engine.mode
         result["demo_mode"] = cfg.demo_mode
