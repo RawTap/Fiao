@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import math
 import re
 import time
 from datetime import datetime, timezone
@@ -13,10 +14,10 @@ from pathlib import Path
 
 import httpx
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw
 from standardwebhooks.webhooks import Webhook
 
-from app.config import Settings
+from app.config import BASE_DIR, Settings
 from app.db import immediate_tx, open_db
 from app.main import create_app
 from app.pey_client import PeyClient, sanitize_concept
@@ -605,3 +606,158 @@ def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
 
         cobro_after = client.get(f"/api/cobros/{cobro_id}").json()
         assert cobro_after["estado"] == "pagado"
+
+
+def _make_clock_table_jpeg(width: int, height: int) -> bytes:
+    """Create a deterministic non-square tabletop image with an analog clock in [0.58..0.86, 0.16..0.64]."""
+    img = Image.new("RGB", (width, height), (218, 198, 174))
+    draw = ImageDraw.Draw(img)
+    for y in range(0, height, 40):
+        draw.line([(0, y), (width, y)], fill=(208, 188, 162), width=2)
+
+    cx = int(round(0.72 * width))
+    cy = int(round(0.40 * height))
+    r = int(round(0.24 * min(width, height)))
+
+    draw.ellipse([cx - r + 10, cy - r + 14, cx + r + 10, cy + r + 14], fill=(150, 134, 114))
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(32, 36, 44), outline=(15, 18, 24), width=6)
+    inner_r = int(r * 0.86)
+    draw.ellipse(
+        [cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r],
+        fill=(248, 248, 244),
+        outline=(190, 190, 185),
+        width=3,
+    )
+    for h in range(12):
+        ang = math.radians(h * 30.0 - 90.0)
+        r1 = inner_r * (0.76 if h % 3 == 0 else 0.83)
+        r2 = inner_r * 0.93
+        w = 6 if h % 3 == 0 else 3
+        draw.line(
+            [(cx + r1 * math.cos(ang), cy + r1 * math.sin(ang)), (cx + r2 * math.cos(ang), cy + r2 * math.sin(ang))],
+            fill=(24, 24, 28),
+            width=w,
+        )
+    draw.line([(cx, cy), (cx - inner_r * 0.45, cy - inner_r * 0.28)], fill=(20, 20, 24), width=9)
+    draw.line([(cx, cy), (cx + inner_r * 0.62, cy - inner_r * 0.36)], fill=(20, 20, 24), width=6)
+    draw.line([(cx, cy), (cx + inner_r * 0.15, cy + inner_r * 0.72)], fill=(195, 36, 36), width=3)
+    draw.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=(20, 20, 24))
+
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
+
+
+def test_real_onnx_inference_and_manual_4vertex_combo(tmp_path: Path) -> None:
+    model_path = BASE_DIR / "models" / "yolo-seg.onnx"
+    assert model_path.is_file(), f"Missing ONNX model at {model_path}"
+
+    data_dir = tmp_path / "data"
+    settings = Settings(
+        pey_api_key="pey_test_dummy_key",
+        pey_webhook_secret=TEST_WEBHOOK_SECRET,
+        pey_base_url="https://api.pey.mx",
+        demo_mode=True,
+        cobro_expiration_seconds=600,
+        data_dir=data_dir,
+        db_path=data_dir / "fiao.db",
+        uploads_dir=data_dir / "uploads",
+        cv_model_path=model_path,
+    )
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        r_health = client.get("/health")
+        assert r_health.status_code == 200
+        cv_info = r_health.json()["cv"]
+        assert cv_info["mode"] == "onnx"
+        assert cv_info["onnx_loaded"] is True
+
+        raw_jpg = _make_clock_table_jpeg(1280, 720)
+        r_create = client.post(
+            "/api/puestos",
+            data={"nombre": "Mesa ONNX Real"},
+            files={"imagen": ("mesa_clock.jpg", raw_jpg, "image/jpeg")},
+        )
+        assert r_create.status_code == 201
+        created = r_create.json()
+        assert created["cv_mode"] == "onnx"
+        assert created["imagen_width"] == 1280
+        assert created["imagen_height"] == 720
+        assert len(created["items"]) >= 1
+
+        matched_clock = False
+        for it in created["items"]:
+            poly = it["polygon"]
+            assert 3 <= len(poly) <= 64
+            xs = [pt[0] for pt in poly]
+            ys = [pt[1] for pt in poly]
+            assert all(0.0 <= x <= 1.0 for x in xs)
+            assert all(0.0 <= y <= 1.0 for y in ys)
+            assert (max(xs) - min(xs)) >= 0.015
+            assert (max(ys) - min(ys)) >= 0.015
+            cx = (min(xs) + max(xs)) / 2.0
+            cy = (min(ys) + max(ys)) / 2.0
+            if 0.55 <= cx <= 0.90 and 0.12 <= cy <= 0.68:
+                matched_clock = True
+        assert matched_clock, f"Expected ONNX polygon center near (0.72, 0.40), got {created['items']}"
+
+        puesto_id = created["id"]
+        token = created["edit_token"]
+        auto_item_id = created["items"][0]["id"]
+
+        # Rename & price auto-detected polygon
+        r_upd = client.put(
+            f"/api/items/{auto_item_id}",
+            headers={"X-Edit-Token": token},
+            json={"nombre": "Reloj Vintage", "precio_centavos": 35000},
+        )
+        assert r_upd.status_code == 200
+        assert r_upd.json()["nombre"] == "Reloj Vintage"
+
+        # Add manual 4-vertex box on the left side
+        r_manual = client.post(
+            f"/api/puestos/{puesto_id}/items",
+            headers={"X-Edit-Token": token},
+            json={"nombre": "Cartera Manual", "precio_centavos": 18000, "box": [0.08, 0.30, 0.30, 0.70]},
+        )
+        assert r_manual.status_code == 201
+        manual_item = r_manual.json()
+        assert len(manual_item["polygon"]) == 4
+
+        # Add & 1-tap discard a temporary box
+        r_tmp = client.post(
+            f"/api/puestos/{puesto_id}/items",
+            headers={"X-Edit-Token": token},
+            json={"nombre": "Descartable", "precio_centavos": 5000, "box": [0.35, 0.70, 0.48, 0.88]},
+        )
+        assert r_tmp.status_code == 201
+        tmp_id = r_tmp.json()["id"]
+        r_del = client.delete(f"/api/items/{tmp_id}", headers={"X-Edit-Token": token})
+        assert r_del.status_code == 200
+        assert r_del.json()["deleted"] is True
+
+        # Publish and verify public buyer endpoint has both auto polygon and 4-vertex manual box
+        r_pub = client.put(
+            f"/api/puestos/{puesto_id}",
+            headers={"X-Edit-Token": token},
+            json={"publicado": True},
+        )
+        assert r_pub.status_code == 200
+        public = client.get(f"/api/puestos/{puesto_id}").json()
+        assert public["publicado"] is True
+        names = {it["nombre"]: it for it in public["items"]}
+        assert "Reloj Vintage" in names
+        assert "Cartera Manual" in names
+        assert "Descartable" not in names
+        assert len(names["Cartera Manual"]["polygon"]) == 4
+
+
+def test_frontend_dom_ids_and_xss_invariants() -> None:
+    html_text = (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    js_text = (BASE_DIR / "static" / "app.js").read_text(encoding="utf-8")
+
+    html_ids = set(re.findall(r'id="([^"]+)"', html_text))
+    referenced_ids = set(re.findall(r'\bel\("([^"]+)"\)', js_text))
+    missing_ids = referenced_ids - html_ids
+    assert not missing_ids, f"JS references missing DOM IDs: {missing_ids}"
+    assert "innerHTML" not in js_text

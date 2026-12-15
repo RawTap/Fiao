@@ -512,6 +512,23 @@ input[type="file"] {
   gap: 8px;
 }
 
+.item-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-sm {
+  padding: 7px 10px;
+  font-size: 0.85rem;
+}
+
+.btn-quit {
+  color: var(--danger);
+  border-color: #fecaca;
+}
+
 .resumen-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

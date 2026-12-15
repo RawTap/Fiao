@@ -17,6 +17,7 @@
     drawingBox: null,
     activePointerId: null,
     editingItemId: null,
+    highlightedItemId: null,
     pendingBox: null,
     activeCobro: null,
     cobroPollTimer: null,
@@ -279,20 +280,55 @@
   // ---------------- SVG POLYGON RENDERING ----------------
   function polygonCentroid(points, w, h) {
     if (!points || !points.length) return { x: w / 2, y: h / 2 };
-    let sx = 0;
-    let sy = 0;
-    points.forEach((pt) => {
-      sx += pt[0] * w;
-      sy += pt[1] * h;
-    });
-    return { x: sx / points.length, y: sy / points.length };
+    if (points.length < 3) {
+      let sx = 0;
+      let sy = 0;
+      points.forEach((pt) => {
+        sx += pt[0] * w;
+        sy += pt[1] * h;
+      });
+      return { x: sx / points.length, y: sy / points.length };
+    }
+
+    let doubleArea = 0;
+    let cx = 0;
+    let cy = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    for (let i = 0; i < points.length; i += 1) {
+      const x0 = points[i][0] * w;
+      const y0 = points[i][1] * h;
+      const next = points[(i + 1) % points.length];
+      const x1 = next[0] * w;
+      const y1 = next[1] * h;
+      const cross = x0 * y1 - x1 * y0;
+      doubleArea += cross;
+      cx += (x0 + x1) * cross;
+      cy += (y0 + y1) * cross;
+      if (x0 < minX) minX = x0;
+      if (x0 > maxX) maxX = x0;
+      if (y0 < minY) minY = y0;
+      if (y0 > maxY) maxY = y0;
+    }
+
+    if (Math.abs(doubleArea) < 1e-3) {
+      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    }
+    return {
+      x: cx / (3 * doubleArea),
+      y: cy / (3 * doubleArea),
+    };
   }
 
   function renderSvgPolygons(svgNode, width, height, items, mode) {
     clearChildren(svgNode);
     svgNode.setAttribute("viewBox", "0 0 " + width + " " + height);
 
-    items.forEach((item) => {
+    items.forEach((item, idx) => {
+      const itemNum = idx + 1;
       const ptsAttr = (item.polygon || [])
         .map((pt) => (pt[0] * width).toFixed(1) + "," + (pt[1] * height).toFixed(1))
         .join(" ");
@@ -305,7 +341,10 @@
         cls = "poly-vendido";
       } else if (item.estado === "apartado") {
         cls = "poly-apartado";
-      } else if (mode === "buyer" && state.selectedItemIds.has(item.id)) {
+      } else if (
+        (mode === "buyer" && state.selectedItemIds.has(item.id)) ||
+        (mode === "seller" && (state.editingItemId === item.id || state.highlightedItemId === item.id))
+      ) {
         cls = "poly-selected";
       }
       poly.setAttribute("class", cls);
@@ -314,22 +353,42 @@
         if (state.drawMode) return;
         ev.stopPropagation();
         if (mode === "seller") {
-          openEditItemModal(item);
+          openEditItemModal(item, itemNum);
         } else {
           toggleBuyerItem(item);
         }
       });
       svgNode.appendChild(poly);
 
-      const center = polygonCentroid(item.polygon, width, height);
-      const labelText =
-        item.estado === "vendido"
-          ? "VENDIDO"
-          : item.estado === "apartado"
-          ? "APARTADO"
-          : formatMXN(item.precio_centavos).replace(" MXN", "");
+      const rawCenter = polygonCentroid(item.polygon, width, height);
+      let labelText;
+      if (mode === "seller") {
+        if (item.estado === "vendido") {
+          labelText = "#" + itemNum + " VENDIDO";
+        } else if (item.estado === "apartado") {
+          labelText = "#" + itemNum + " APARTADO";
+        } else {
+          labelText = "#" + itemNum + " · " + formatMXN(item.precio_centavos).replace(" MXN", "");
+        }
+      } else {
+        labelText =
+          item.estado === "vendido"
+            ? "VENDIDO"
+            : item.estado === "apartado"
+            ? "APARTADO"
+            : formatMXN(item.precio_centavos).replace(" MXN", "");
+      }
 
       const boxWidth = Math.max(96, labelText.length * 14 + 22);
+      const minCx = Math.min(width / 2, boxWidth / 2 + 4);
+      const maxCx = Math.max(width / 2, width - boxWidth / 2 - 4);
+      const minCy = Math.min(height / 2, 20);
+      const maxCy = Math.max(height / 2, height - 20);
+      const center = {
+        x: Math.max(minCx, Math.min(maxCx, rawCenter.x)),
+        y: Math.max(minCy, Math.min(maxCy, rawCenter.y)),
+      };
+
       const rect = document.createElementNS(SVG_NS, "rect");
       rect.setAttribute("x", (center.x - boxWidth / 2).toFixed(1));
       rect.setAttribute("y", (center.y - 17).toFixed(1));
@@ -351,12 +410,22 @@
       svgNode.appendChild(textEl);
     });
 
-    if (mode === "seller" && state.drawingBox) {
-      const b = state.drawingBox;
-      const x1 = Math.min(b.x1, b.x2) * width;
-      const y1 = Math.min(b.y1, b.y2) * height;
-      const rw = Math.abs(b.x2 - b.x1) * width;
-      const rh = Math.abs(b.y2 - b.y1) * height;
+    const draftBox =
+      state.drawingBox ||
+      (state.pendingBox
+        ? {
+            x1: state.pendingBox[0],
+            y1: state.pendingBox[1],
+            x2: state.pendingBox[2],
+            y2: state.pendingBox[3],
+          }
+        : null);
+
+    if (mode === "seller" && draftBox) {
+      const x1 = Math.min(draftBox.x1, draftBox.x2) * width;
+      const y1 = Math.min(draftBox.y1, draftBox.y2) * height;
+      const rw = Math.abs(draftBox.x2 - draftBox.x1) * width;
+      const rh = Math.abs(draftBox.y2 - draftBox.y1) * height;
       const draftRect = document.createElementNS(SVG_NS, "rect");
       draftRect.setAttribute("x", x1.toFixed(1));
       draftRect.setAttribute("y", y1.toFixed(1));
@@ -387,7 +456,7 @@
     await refreshSellerData();
 
     state.sellerPollTimer = window.setInterval(() => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden" || state.drawingBox) return;
       refreshSellerData(true);
     }, 2000);
   }
@@ -469,13 +538,37 @@
       return;
     }
 
-    items.forEach((item) => {
+    items.forEach((item, idx) => {
+      const itemNum = idx + 1;
       const row = document.createElement("div");
       row.className = "item-row";
+      row.addEventListener("mouseenter", () => {
+        if (!state.puestoData || state.drawingBox) return;
+        state.highlightedItemId = item.id;
+        renderSvgPolygons(
+          el("seller-svg"),
+          state.puestoData.imagen_width,
+          state.puestoData.imagen_height,
+          state.puestoData.items,
+          "seller"
+        );
+      });
+      row.addEventListener("mouseleave", () => {
+        if (state.highlightedItemId !== item.id) return;
+        state.highlightedItemId = null;
+        if (!state.puestoData || state.drawingBox) return;
+        renderSvgPolygons(
+          el("seller-svg"),
+          state.puestoData.imagen_width,
+          state.puestoData.imagen_height,
+          state.puestoData.items,
+          "seller"
+        );
+      });
 
       const info = document.createElement("div");
       const nameEl = document.createElement("strong");
-      nameEl.textContent = item.nombre;
+      nameEl.textContent = "#" + itemNum + " · " + item.nombre;
       info.appendChild(nameEl);
 
       const meta = document.createElement("div");
@@ -483,14 +576,27 @@
       meta.textContent = formatMXN(item.precio_centavos) + " · " + item.estado.toUpperCase();
       info.appendChild(meta);
 
+      const actions = document.createElement("div");
+      actions.className = "item-row-actions";
+
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "btn btn-outline";
+      editBtn.className = "btn btn-outline btn-sm";
       editBtn.textContent = "Editar";
-      editBtn.addEventListener("click", () => openEditItemModal(item));
+      editBtn.addEventListener("click", () => openEditItemModal(item, itemNum));
+      actions.appendChild(editBtn);
+
+      if (item.estado === "disponible") {
+        const quitBtn = document.createElement("button");
+        quitBtn.type = "button";
+        quitBtn.className = "btn btn-outline btn-sm btn-quit";
+        quitBtn.textContent = "Quitar";
+        quitBtn.addEventListener("click", () => deleteSellerItem(item.id));
+        actions.appendChild(quitBtn);
+      }
 
       row.appendChild(info);
-      row.appendChild(editBtn);
+      row.appendChild(actions);
       list.appendChild(row);
     });
   }
@@ -560,14 +666,19 @@
   function updateDrawModeUI() {
     const btn = el("toggle-draw-btn");
     const stage = el("seller-stage");
+    const hint = el("seller-draw-hint");
     if (state.drawMode) {
       btn.textContent = "Cancelar dibujo";
       btn.className = "btn btn-active-draw";
       stage.classList.add("drawing-active");
+      hint.textContent =
+        'Modo dibujo activo: arrastra sobre la foto para encerrar el objeto faltante en 4 vértices (o toca "Cancelar dibujo").';
     } else {
       btn.textContent = "+ Dibujar caja (4 vértices)";
       btn.className = "btn btn-secondary";
       stage.classList.remove("drawing-active");
+      hint.textContent =
+        'Toca cualquier polígono en la foto o en la lista para ajustar nombre, precio o descartarlo. Si faltó algún objeto, usa "+ Dibujar caja (4 vértices)".';
       state.drawingBox = null;
     }
   }
@@ -654,13 +765,22 @@
     el("item-precio-input").value = "100.00";
     el("item-delete-btn").classList.add("hidden");
     el("item-modal").classList.remove("hidden");
+    if (state.view === "seller" && state.puestoData) {
+      renderSvgPolygons(
+        el("seller-svg"),
+        state.puestoData.imagen_width,
+        state.puestoData.imagen_height,
+        state.puestoData.items,
+        "seller"
+      );
+    }
     el("item-nombre-input").focus();
   }
 
-  function openEditItemModal(item) {
+  function openEditItemModal(item, itemNum) {
     state.editingItemId = item.id;
     state.pendingBox = null;
-    el("item-modal-title").textContent = "Editar artículo";
+    el("item-modal-title").textContent = "Editar artículo" + (itemNum ? " #" + itemNum : "");
     el("item-nombre-input").value = item.nombre;
     el("item-precio-input").value = (item.precio_centavos / 100).toFixed(2);
     if (item.estado === "disponible") {
@@ -669,12 +789,53 @@
       el("item-delete-btn").classList.add("hidden");
     }
     el("item-modal").classList.remove("hidden");
+    if (state.view === "seller" && state.puestoData) {
+      renderSvgPolygons(
+        el("seller-svg"),
+        state.puestoData.imagen_width,
+        state.puestoData.imagen_height,
+        state.puestoData.items,
+        "seller"
+      );
+    }
+    const nameInput = el("item-nombre-input");
+    nameInput.focus();
+    nameInput.select();
   }
 
   function closeItemModal() {
     el("item-modal").classList.add("hidden");
     state.editingItemId = null;
     state.pendingBox = null;
+    if (state.view === "seller" && state.puestoData) {
+      renderSvgPolygons(
+        el("seller-svg"),
+        state.puestoData.imagen_width,
+        state.puestoData.imagen_height,
+        state.puestoData.items,
+        "seller"
+      );
+    }
+  }
+
+  async function deleteSellerItem(itemId) {
+    if (!itemId) return;
+    try {
+      await apiFetch("/api/items/" + encodeURIComponent(itemId), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Edit-Token": state.editToken,
+        },
+        body: JSON.stringify({ eliminar: true }),
+      });
+      if (state.editingItemId === itemId) {
+        closeItemModal();
+      }
+      refreshSellerData();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   // ---------------- BUYER VIEW ----------------
@@ -1049,7 +1210,7 @@
 
       const btn = el("create-puesto-btn");
       btn.disabled = true;
-      btn.textContent = "Procesando foto...";
+      btn.textContent = "Segmentando foto...";
       try {
         const fd = new FormData();
         fd.append("imagen", file);
@@ -1058,6 +1219,15 @@
         saveMyPuesto(created.id, created.nombre, created.edit_token);
         fileInput.value = "";
         navigateTo("/v/" + encodeURIComponent(created.id) + "?token=" + encodeURIComponent(created.edit_token));
+        const detectedCount = (created.items || []).length;
+        if (detectedCount > 0) {
+          showToast(
+            "IA detectó " + detectedCount + " artículos. Toca cada uno para ajustar nombre y precio.",
+            "ok"
+          );
+        } else {
+          showToast("Foto lista. Usa '+ Dibujar caja (4 vértices)' para marcar tus artículos.", "ok");
+        }
       } catch (err) {
         showToast(err.message, "error");
       } finally {
@@ -1156,22 +1326,8 @@
       }
     });
 
-    el("item-delete-btn").addEventListener("click", async () => {
-      if (!state.editingItemId) return;
-      try {
-        await apiFetch("/api/items/" + encodeURIComponent(state.editingItemId), {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Edit-Token": state.editToken,
-          },
-          body: JSON.stringify({ eliminar: true }),
-        });
-        closeItemModal();
-        refreshSellerData();
-      } catch (err) {
-        showToast(err.message, "error");
-      }
+    el("item-delete-btn").addEventListener("click", () => {
+      deleteSellerItem(state.editingItemId);
     });
 
     el("pay-qr-btn").addEventListener("click", () => startCobro("qr", null));
