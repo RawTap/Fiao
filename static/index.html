@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fiao · Tu puesto de bazar en 1 foto con CoDi</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand" id="nav-home">
+        <span class="brand-badge">F</span>
+        <span>Fiao</span>
+      </a>
+      <span id="demo-pill" class="demo-pill hidden">Modo Demo · Cobra $0.01 MXN reales</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- VISTA INICIO -->
+    <section id="view-home" class="view hidden">
+      <section class="hero card">
+        <h1>Tu mesa de bazar lista para cobrar con CoDi en 1 foto</h1>
+        <p class="muted">
+          Toma una foto de tus artículos, marca cada uno con un recuadro rápido, pon precio y recibe pagos reales por CoDi QR o Push. El artículo pasa a <strong>VENDIDO</strong> solo cuando llega la confirmación bancaria.
+        </p>
+
+        <form id="create-puesto-form" class="upload-form">
+          <div class="field">
+            <label for="puesto-nombre-input">Nombre del puesto</label>
+            <input id="puesto-nombre-input" type="text" maxlength="80" placeholder="Ej. Bazar Facultad de Ciencias" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="puesto-foto-input">Foto de tu mesa (máx. 10 MB)</label>
+            <input id="puesto-foto-input" type="file" accept="image/*" capture="environment" required>
+          </div>
+          <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
+            Crear puesto en 1 foto
+          </button>
+        </form>
+      </section>
+
+      <section class="section-block">
+        <div class="section-head">
+          <h2>Puestos de ejemplo listos para probar</h2>
+          <span class="muted small">Sin tomar fotos</span>
+        </div>
+        <div id="example-puestos-list" class="cards-grid"></div>
+      </section>
+
+      <section id="my-puestos-block" class="section-block hidden">
+        <div class="section-head">
+          <h2>Mis puestos recientes</h2>
+          <span class="muted small">Guardados en este dispositivo</span>
+        </div>
+        <div id="my-puestos-list" class="cards-grid"></div>
+      </section>
+    </section>
+
+    <!-- VISTA VENDEDOR / EDITOR -->
+    <section id="view-seller" class="view hidden">
+      <div class="view-header">
+        <div>
+          <a href="/" class="back-link" id="seller-back-home">&larr; Inicio</a>
+          <h1 id="seller-puesto-title">Mi Puesto</h1>
+        </div>
+        <div class="header-actions">
+          <span id="seller-status-badge" class="status-badge">Borrador</span>
+          <button id="publish-puesto-btn" type="button" class="btn btn-primary">Publicar puesto</button>
+        </div>
+      </div>
+
+      <div class="card toolbar-card">
+        <div class="toolbar-row">
+          <button id="toggle-draw-btn" type="button" class="btn btn-secondary">
+            + Dibujar caja (4 vértices)
+          </button>
+          <a id="seller-preview-link" href="#" class="btn btn-outline hidden">Ver como comprador</a>
+        </div>
+        <p id="seller-draw-hint" class="muted small">
+          Activa "Dibujar caja" y arrastra sobre la foto para marcar un artículo nuevo. Toca un artículo de la lista para editarlo.
+        </p>
+      </div>
+
+      <div class="photo-stage-wrap card">
+        <div id="seller-stage" class="photo-stage">
+          <img id="seller-img" alt="Foto del puesto" draggable="false">
+          <svg id="seller-svg" class="photo-svg" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+
+      <section id="seller-share-card" class="card share-card hidden">
+        <h2>Puesto publicado</h2>
+        <p class="muted small">Comparte este enlace o imprime el QR para tu mesa:</p>
+        <div class="share-row">
+          <input id="share-url-input" type="text" readonly>
+          <button id="copy-share-url-btn" type="button" class="btn btn-secondary">Copiar link</button>
+        </div>
+        <div class="qr-box">
+          <canvas id="puesto-qr-canvas"></canvas>
+          <button id="save-puesto-qr-btn" type="button" class="btn btn-outline">Guardar QR del puesto</button>
+        </div>
+      </section>
+
+      <div class="seller-columns">
+        <section class="card">
+          <div class="section-head">
+            <h2>Artículos (<span id="seller-items-count">0</span>)</h2>
+          </div>
+          <div id="seller-items-list" class="items-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Ventas y alertas en vivo</h2>
+            <span id="seller-live-dot" class="live-dot">En vivo</span>
+          </div>
+          <div id="seller-resumen" class="resumen-grid"></div>
+          <div id="seller-alertas-list" class="alertas-list"></div>
+          <div id="seller-ventas-list" class="ventas-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- VISTA COMPRADOR -->
+    <section id="view-buyer" class="view hidden">
+      <div class="view-header">
+        <div>
+          <a href="/" class="back-link" id="buyer-back-home">&larr; Inicio</a>
+          <h1 id="buyer-puesto-title">Puesto</h1>
+        </div>
+        <div class="legend">
+          <span class="legend-chip legend-disp">Disponible</span>
+          <span class="legend-chip legend-apar">Apartado</span>
+          <span class="legend-chip legend-vend">Vendido</span>
+        </div>
+      </div>
+
+      <div class="photo-stage-wrap card">
+        <div id="buyer-stage" class="photo-stage">
+          <img id="buyer-img" alt="Foto interactiva del puesto" draggable="false">
+          <svg id="buyer-svg" class="photo-svg" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Toca un artículo para apartarlo</h2>
+          <span id="buyer-items-summary" class="muted small"></span>
+        </div>
+        <div id="buyer-chips-list" class="chips-grid"></div>
+      </section>
+
+      <div id="buyer-cart-bar" class="cart-bar hidden">
+        <div class="cart-summary">
+          <div>
+            <strong id="cart-count-text">0 artículos</strong>
+            <span id="cart-visual-total" class="cart-total"></span>
+          </div>
+          <div id="cart-demo-note" class="cart-demo-note hidden">
+            Modo Demo: se cobrará $0.01 MXN reales en CoDi
+          </div>
+        </div>
+        <div class="cart-actions">
+          <button id="pay-qr-btn" type="button" class="btn btn-primary">Pagar con CoDi QR</button>
+          <button id="pay-push-open-btn" type="button" class="btn btn-secondary">CoDi Push (Celular)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL NUEVO / EDITAR ITEM VENDEDOR -->
+  <div id="item-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="item-modal-title">Artículo</h2>
+        <button id="item-modal-close" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="item-modal-form" class="stack-form">
+        <div class="field">
+          <label for="item-nombre-input">Nombre</label>
+          <input id="item-nombre-input" type="text" maxlength="60" required placeholder="Ej. Taza artesanal">
+        </div>
+        <div class="field">
+          <label for="item-precio-input">Precio visual (MXN)</label>
+          <input id="item-precio-input" type="number" step="0.01" min="0.01" max="8000" required placeholder="120.00">
+        </div>
+        <div class="modal-actions">
+          <button id="item-delete-btn" type="button" class="btn btn-danger hidden">Eliminar</button>
+          <button type="submit" class="btn btn-primary">Guardar artículo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL TELEFONO CODI PUSH -->
+  <div id="push-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Pagar con CoDi Push</h2>
+        <button id="push-modal-close" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="push-form" class="stack-form">
+        <p class="muted small">
+          Ingresa tu número celular a 10 dígitos ligado a tu app bancaria con CoDi. No guardamos ni registramos tu número.
+        </p>
+        <div class="field">
+          <label for="push-phone-input">Número celular (10 dígitos)</label>
+          <input id="push-phone-input" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required placeholder="5512345678" autocomplete="off">
+        </div>
+        <button id="push-submit-btn" type="submit" class="btn btn-primary btn-block">Enviar mensaje de cobro CoDi</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL COBRO ACTIVO -->
+  <div id="cobro-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="cobro-modal-title">Cobro CoDi</h2>
+        <button id="cobro-modal-close" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="cobro-body">
+        <div id="cobro-status-banner" class="cobro-banner cobro-pendiente">Esperando pago en Banxico...</div>
+        <div class="cobro-meta">
+          <span id="cobro-ref-label"></span>
+          <span id="cobro-countdown-label"></span>
+        </div>
+        <div id="cobro-amounts" class="cobro-amounts"></div>
+
+        <div id="cobro-qr-container" class="qr-box hidden">
+          <canvas id="cobro-qr-canvas"></canvas>
+          <button id="save-cobro-qr-btn" type="button" class="btn btn-secondary">Guardar QR</button>
+          <p class="muted small">Escanea desde tu app bancaria o guarda la imagen para leerla desde tu galería.</p>
+        </div>
+
+        <div id="cobro-push-container" class="push-box hidden">
+          <p>Se envió la notificación CoDi a tu app bancaria. Autoriza la transferencia para marcar el artículo como <strong>VENDIDO</strong>.</p>
+        </div>
+
+        <div id="cobro-items-summary" class="cobro-items-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/vendor/qrcode.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

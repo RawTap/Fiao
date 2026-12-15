@@ -1,0 +1,1221 @@
+/* Fiao frontend - vanilla JS, textContent-only XSS protection, 4-vertex manual boxes, CoDi QR/Push */
+
+(function () {
+  "use strict";
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const STORAGE_KEY = "fiao_my_puestos_v1";
+
+  const state = {
+    view: "home",
+    demoMode: true,
+    puestoId: null,
+    editToken: null,
+    puestoData: null,
+    selectedItemIds: new Set(),
+    drawMode: false,
+    drawingBox: null,
+    activePointerId: null,
+    editingItemId: null,
+    pendingBox: null,
+    activeCobro: null,
+    cobroPollTimer: null,
+    cobroCountdownTimer: null,
+    sellerPollTimer: null,
+    buyerPollTimer: null,
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function formatMXN(centavos) {
+    const pesos = (Number(centavos || 0) / 100).toFixed(2);
+    return "$" + pesos + " MXN";
+  }
+
+  function showToast(message, kind) {
+    const toast = el("global-toast");
+    toast.textContent = message;
+    toast.className = "toast" + (kind === "error" ? " toast-error" : kind === "ok" ? " toast-ok" : "");
+    window.clearTimeout(showToast._timer);
+    showToast._timer = window.setTimeout(() => {
+      toast.classList.add("hidden");
+    }, 5000);
+  }
+
+  function setDemoMode(isDemo) {
+    state.demoMode = Boolean(isDemo);
+    const pill = el("demo-pill");
+    if (state.demoMode) {
+      pill.classList.remove("hidden");
+    } else {
+      pill.classList.add("hidden");
+    }
+  }
+
+  function clearChildren(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function saveMyPuesto(puestoId, nombre, editToken) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const filtered = list.filter((entry) => entry.id !== puestoId);
+      filtered.unshift({ id: puestoId, nombre, edit_token: editToken });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered.slice(0, 12)));
+    } catch (_err) {
+      // Ignore storage quota errors
+    }
+  }
+
+  function getMyPuestos() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch (_err) {
+      return [];
+    }
+  }
+
+  function stopAllTimers() {
+    if (state.cobroPollTimer) {
+      window.clearInterval(state.cobroPollTimer);
+      state.cobroPollTimer = null;
+    }
+    if (state.cobroCountdownTimer) {
+      window.clearInterval(state.cobroCountdownTimer);
+      state.cobroCountdownTimer = null;
+    }
+    if (state.sellerPollTimer) {
+      window.clearInterval(state.sellerPollTimer);
+      state.sellerPollTimer = null;
+    }
+    if (state.buyerPollTimer) {
+      window.clearInterval(state.buyerPollTimer);
+      state.buyerPollTimer = null;
+    }
+  }
+
+  function navigateTo(url) {
+    stopAllTimers();
+    window.history.pushState({}, "", url);
+    routeCurrentUrl();
+  }
+
+  async function apiFetch(url, options) {
+    const resp = await fetch(url, options);
+    const contentType = resp.headers.get("content-type") || "";
+    const data = contentType.includes("application/json") ? await resp.json() : null;
+    if (!resp.ok) {
+      const detail = (data && (data.detail || data.message)) || ("Error HTTP " + resp.status);
+      throw new Error(String(detail));
+    }
+    return data;
+  }
+
+  // Render QR onto solid white canvas so mobile banking gallery scanners read it reliably.
+  function renderQrToCanvas(canvas, text, targetSizePx) {
+    if (typeof window.qrcode !== "function") {
+      throw new Error("Librería QR no disponible");
+    }
+    const qr = window.qrcode(0, "L");
+    qr.addData(text);
+    qr.make();
+
+    const count = qr.getModuleCount();
+    const quiet = 4;
+    const totalModules = count + quiet * 2;
+    const cellSize = Math.max(4, Math.floor((targetSizePx || 280) / totalModules));
+    const dim = totalModules * cellSize;
+
+    canvas.width = dim;
+    canvas.height = dim;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, dim, dim);
+
+    ctx.fillStyle = "#000000";
+    for (let r = 0; r < count; r += 1) {
+      for (let c = 0; c < count; c += 1) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect((c + quiet) * cellSize, (r + quiet) * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+  }
+
+  function downloadCanvasPng(canvas, filename) {
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, "image/png");
+  }
+
+  // ---------------- HOME VIEW ----------------
+  async function loadHomeView() {
+    state.view = "home";
+    el("view-home").classList.remove("hidden");
+    el("view-seller").classList.add("hidden");
+    el("view-buyer").classList.add("hidden");
+
+    renderMyPuestos();
+    try {
+      const data = await apiFetch("/api/puestos");
+      setDemoMode(data.demo_mode);
+      renderExamplePuestos(data.puestos || []);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function renderExamplePuestos(puestos) {
+    const container = el("example-puestos-list");
+    clearChildren(container);
+
+    puestos.forEach((p) => {
+      const card = document.createElement("article");
+      card.className = "puesto-card";
+
+      const img = document.createElement("img");
+      img.src = p.imagen_url;
+      img.alt = p.nombre;
+      card.appendChild(img);
+
+      const body = document.createElement("div");
+      body.className = "puesto-card-body";
+
+      const title = document.createElement("strong");
+      title.textContent = p.nombre;
+      body.appendChild(title);
+
+      const stats = document.createElement("span");
+      stats.className = "muted small";
+      stats.textContent = p.disponibles + " disponibles · " + p.vendidos + " vendidos";
+      body.appendChild(stats);
+
+      const actions = document.createElement("div");
+      actions.className = "puesto-card-actions";
+
+      const openBtn = document.createElement("a");
+      openBtn.href = "/p/" + encodeURIComponent(p.id);
+      openBtn.className = "btn btn-primary btn-block";
+      openBtn.textContent = "Abrir puesto de ejemplo";
+      openBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        navigateTo("/p/" + encodeURIComponent(p.id));
+      });
+
+      actions.appendChild(openBtn);
+      body.appendChild(actions);
+      card.appendChild(body);
+      container.appendChild(card);
+    });
+  }
+
+  function renderMyPuestos() {
+    const list = getMyPuestos();
+    const block = el("my-puestos-block");
+    const container = el("my-puestos-list");
+    clearChildren(container);
+
+    if (!list.length) {
+      block.classList.add("hidden");
+      return;
+    }
+    block.classList.remove("hidden");
+
+    list.forEach((p) => {
+      const card = document.createElement("article");
+      card.className = "puesto-card";
+      const body = document.createElement("div");
+      body.className = "puesto-card-body";
+
+      const title = document.createElement("strong");
+      title.textContent = p.nombre;
+      body.appendChild(title);
+
+      const actions = document.createElement("div");
+      actions.className = "puesto-card-actions";
+
+      const editLink = document.createElement("a");
+      const sellerUrl = "/v/" + encodeURIComponent(p.id) + "?token=" + encodeURIComponent(p.edit_token);
+      editLink.href = sellerUrl;
+      editLink.className = "btn btn-secondary";
+      editLink.textContent = "Panel vendedor";
+      editLink.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        navigateTo(sellerUrl);
+      });
+
+      const buyerLink = document.createElement("a");
+      const buyerUrl = "/p/" + encodeURIComponent(p.id);
+      buyerLink.href = buyerUrl;
+      buyerLink.className = "btn btn-outline";
+      buyerLink.textContent = "Vista comprador";
+      buyerLink.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        navigateTo(buyerUrl);
+      });
+
+      actions.appendChild(editLink);
+      actions.appendChild(buyerLink);
+      body.appendChild(actions);
+      card.appendChild(body);
+      container.appendChild(card);
+    });
+  }
+
+  // ---------------- SVG POLYGON RENDERING ----------------
+  function polygonCentroid(points, w, h) {
+    if (!points || !points.length) return { x: w / 2, y: h / 2 };
+    let sx = 0;
+    let sy = 0;
+    points.forEach((pt) => {
+      sx += pt[0] * w;
+      sy += pt[1] * h;
+    });
+    return { x: sx / points.length, y: sy / points.length };
+  }
+
+  function renderSvgPolygons(svgNode, width, height, items, mode) {
+    clearChildren(svgNode);
+    svgNode.setAttribute("viewBox", "0 0 " + width + " " + height);
+
+    items.forEach((item) => {
+      const ptsAttr = (item.polygon || [])
+        .map((pt) => (pt[0] * width).toFixed(1) + "," + (pt[1] * height).toFixed(1))
+        .join(" ");
+
+      const poly = document.createElementNS(SVG_NS, "polygon");
+      poly.setAttribute("points", ptsAttr);
+
+      let cls = "poly-disponible";
+      if (item.estado === "vendido") {
+        cls = "poly-vendido";
+      } else if (item.estado === "apartado") {
+        cls = "poly-apartado";
+      } else if (mode === "buyer" && state.selectedItemIds.has(item.id)) {
+        cls = "poly-selected";
+      }
+      poly.setAttribute("class", cls);
+
+      poly.addEventListener("click", (ev) => {
+        if (state.drawMode) return;
+        ev.stopPropagation();
+        if (mode === "seller") {
+          openEditItemModal(item);
+        } else {
+          toggleBuyerItem(item);
+        }
+      });
+      svgNode.appendChild(poly);
+
+      const center = polygonCentroid(item.polygon, width, height);
+      const labelText =
+        item.estado === "vendido"
+          ? "VENDIDO"
+          : item.estado === "apartado"
+          ? "APARTADO"
+          : formatMXN(item.precio_centavos).replace(" MXN", "");
+
+      const boxWidth = Math.max(96, labelText.length * 14 + 22);
+      const rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", (center.x - boxWidth / 2).toFixed(1));
+      rect.setAttribute("y", (center.y - 17).toFixed(1));
+      rect.setAttribute("width", String(boxWidth));
+      rect.setAttribute("height", "34");
+      rect.setAttribute("rx", "10");
+      rect.setAttribute(
+        "class",
+        "svg-label-bg" + (item.estado === "vendido" ? " vendido" : item.estado === "apartado" ? " apartado" : "")
+      );
+      rect.style.pointerEvents = "none";
+      svgNode.appendChild(rect);
+
+      const textEl = document.createElementNS(SVG_NS, "text");
+      textEl.setAttribute("x", center.x.toFixed(1));
+      textEl.setAttribute("y", center.y.toFixed(1));
+      textEl.setAttribute("class", "svg-label-text");
+      textEl.textContent = labelText;
+      svgNode.appendChild(textEl);
+    });
+
+    if (mode === "seller" && state.drawingBox) {
+      const b = state.drawingBox;
+      const x1 = Math.min(b.x1, b.x2) * width;
+      const y1 = Math.min(b.y1, b.y2) * height;
+      const rw = Math.abs(b.x2 - b.x1) * width;
+      const rh = Math.abs(b.y2 - b.y1) * height;
+      const draftRect = document.createElementNS(SVG_NS, "rect");
+      draftRect.setAttribute("x", x1.toFixed(1));
+      draftRect.setAttribute("y", y1.toFixed(1));
+      draftRect.setAttribute("width", rw.toFixed(1));
+      draftRect.setAttribute("height", rh.toFixed(1));
+      draftRect.setAttribute("class", "poly-draft-box");
+      svgNode.appendChild(draftRect);
+    }
+  }
+
+  // ---------------- SELLER VIEW ----------------
+  async function loadSellerView(puestoId, token) {
+    state.view = "seller";
+    state.puestoId = puestoId;
+    state.editToken = token;
+    state.drawMode = false;
+    updateDrawModeUI();
+
+    el("view-home").classList.add("hidden");
+    el("view-seller").classList.remove("hidden");
+    el("view-buyer").classList.add("hidden");
+
+    if (!token) {
+      showToast("Falta el token de edición en la URL", "error");
+      return;
+    }
+
+    await refreshSellerData();
+
+    state.sellerPollTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      refreshSellerData(true);
+    }, 2000);
+  }
+
+  async function refreshSellerData(silent) {
+    try {
+      const data = await apiFetch(
+        "/api/puestos/" + encodeURIComponent(state.puestoId) + "/ventas",
+        { headers: { "X-Edit-Token": state.editToken } }
+      );
+      setDemoMode(data.demo_mode);
+      state.puestoData = {
+        ...data.puesto,
+        items: data.items,
+      };
+      renderSellerView(data);
+    } catch (err) {
+      if (!silent) showToast(err.message, "error");
+    }
+  }
+
+  function renderSellerView(data) {
+    const puesto = data.puesto;
+    el("seller-puesto-title").textContent = puesto.nombre;
+
+    const badge = el("seller-status-badge");
+    const pubBtn = el("publish-puesto-btn");
+    const previewLink = el("seller-preview-link");
+    const shareCard = el("seller-share-card");
+
+    if (puesto.publicado) {
+      badge.textContent = "Publicado";
+      badge.classList.add("published");
+      pubBtn.textContent = "Publicado";
+      pubBtn.disabled = true;
+      previewLink.classList.remove("hidden");
+      previewLink.href = "/p/" + encodeURIComponent(puesto.id);
+      shareCard.classList.remove("hidden");
+
+      const publicUrl = window.location.origin + "/p/" + encodeURIComponent(puesto.id);
+      el("share-url-input").value = publicUrl;
+      renderQrToCanvas(el("puesto-qr-canvas"), publicUrl, 210);
+    } else {
+      badge.textContent = "Borrador";
+      badge.classList.remove("published");
+      pubBtn.textContent = "Publicar puesto";
+      pubBtn.disabled = false;
+      previewLink.classList.add("hidden");
+      shareCard.classList.add("hidden");
+    }
+
+    const img = el("seller-img");
+    if (img.getAttribute("src") !== puesto.imagen_url) {
+      img.src = puesto.imagen_url;
+    }
+
+    renderSvgPolygons(
+      el("seller-svg"),
+      puesto.imagen_width,
+      puesto.imagen_height,
+      data.items,
+      "seller"
+    );
+
+    renderSellerItemsList(data.items);
+    renderSellerVentas(data.resumen, data.ventas, data.alertas);
+  }
+
+  function renderSellerItemsList(items) {
+    el("seller-items-count").textContent = String(items.length);
+    const list = el("seller-items-list");
+    clearChildren(list);
+
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "Aún no hay artículos marcados. Activa 'Dibujar caja (4 vértices)' y arrastra sobre un producto.";
+      list.appendChild(empty);
+      return;
+    }
+
+    items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "item-row";
+
+      const info = document.createElement("div");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = item.nombre;
+      info.appendChild(nameEl);
+
+      const meta = document.createElement("div");
+      meta.className = "muted small";
+      meta.textContent = formatMXN(item.precio_centavos) + " · " + item.estado.toUpperCase();
+      info.appendChild(meta);
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-outline";
+      editBtn.textContent = "Editar";
+      editBtn.addEventListener("click", () => openEditItemModal(item));
+
+      row.appendChild(info);
+      row.appendChild(editBtn);
+      list.appendChild(row);
+    });
+  }
+
+  function renderSellerVentas(resumen, ventas, alertas) {
+    const resNode = el("seller-resumen");
+    clearChildren(resNode);
+    const boxes = [
+      { label: "Disponibles", val: resumen.disponibles },
+      { label: "Apartados", val: resumen.apartados },
+      { label: "Vendidos", val: resumen.vendidos },
+    ];
+    boxes.forEach((b) => {
+      const div = document.createElement("div");
+      div.className = "resumen-box";
+      const strong = document.createElement("strong");
+      strong.textContent = String(b.val);
+      const span = document.createElement("span");
+      span.className = "muted small";
+      span.textContent = b.label;
+      div.appendChild(strong);
+      div.appendChild(span);
+      resNode.appendChild(div);
+    });
+
+    const alertasNode = el("seller-alertas-list");
+    clearChildren(alertasNode);
+    alertas.forEach((a) => {
+      const row = document.createElement("div");
+      row.className = "alerta-row";
+      const label =
+        a.resultado === "duplicado_qr"
+          ? "Doble pago sobre el mismo QR (devolución manual)"
+          : a.resultado === "tardio_conflicto"
+          ? "Pago tardío en conflicto (devolución manual)"
+          : "Monto recibido distinto al cobrado";
+      row.textContent = "ALERTA · Ref #" + a.num_ref + " · " + formatMXN(a.amount_centavos) + " · " + label;
+      alertasNode.appendChild(row);
+    });
+
+    const ventasNode = el("seller-ventas-list");
+    clearChildren(ventasNode);
+    if (!ventas.length && !alertas.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "Sin ventas confirmadas todavía.";
+      ventasNode.appendChild(empty);
+      return;
+    }
+
+    ventas.forEach((v) => {
+      const row = document.createElement("div");
+      row.className = "venta-row";
+      const names = (v.items || []).map((i) => i.nombre).join(", ");
+      row.textContent =
+        "PAGADO · Ref #" +
+        v.num_ref +
+        " (" +
+        v.metodo.toUpperCase() +
+        ") · Cobrado: " +
+        formatMXN(v.amount_centavos) +
+        (names ? " · " + names : "");
+      ventasNode.appendChild(row);
+    });
+  }
+
+  function updateDrawModeUI() {
+    const btn = el("toggle-draw-btn");
+    const stage = el("seller-stage");
+    if (state.drawMode) {
+      btn.textContent = "Cancelar dibujo";
+      btn.className = "btn btn-active-draw";
+      stage.classList.add("drawing-active");
+    } else {
+      btn.textContent = "+ Dibujar caja (4 vértices)";
+      btn.className = "btn btn-secondary";
+      stage.classList.remove("drawing-active");
+      state.drawingBox = null;
+    }
+  }
+
+  function setupSellerDrawing() {
+    const stage = el("seller-stage");
+
+    function normCoords(ev) {
+      const rect = stage.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      return { x, y };
+    }
+
+    stage.addEventListener("pointerdown", (ev) => {
+      if (!state.drawMode || state.view !== "seller" || !state.puestoData) return;
+      ev.preventDefault();
+      state.activePointerId = ev.pointerId;
+      stage.setPointerCapture(ev.pointerId);
+      const pt = normCoords(ev);
+      state.drawingBox = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      renderSvgPolygons(
+        el("seller-svg"),
+        state.puestoData.imagen_width,
+        state.puestoData.imagen_height,
+        state.puestoData.items,
+        "seller"
+      );
+    });
+
+    stage.addEventListener("pointermove", (ev) => {
+      if (!state.drawMode || !state.drawingBox || ev.pointerId !== state.activePointerId) return;
+      const pt = normCoords(ev);
+      state.drawingBox.x2 = pt.x;
+      state.drawingBox.y2 = pt.y;
+      renderSvgPolygons(
+        el("seller-svg"),
+        state.puestoData.imagen_width,
+        state.puestoData.imagen_height,
+        state.puestoData.items,
+        "seller"
+      );
+    });
+
+    function finishDraw(ev) {
+      if (!state.drawMode || !state.drawingBox || ev.pointerId !== state.activePointerId) return;
+      state.activePointerId = null;
+      const b = state.drawingBox;
+      state.drawingBox = null;
+
+      const dx = Math.abs(b.x2 - b.x1);
+      const dy = Math.abs(b.y2 - b.y1);
+      if (dx < 0.02 || dy < 0.02) {
+        showToast("Arrastra un recuadro más grande sobre el objeto", "error");
+        renderSvgPolygons(
+          el("seller-svg"),
+          state.puestoData.imagen_width,
+          state.puestoData.imagen_height,
+          state.puestoData.items,
+          "seller"
+        );
+        return;
+      }
+
+      state.drawMode = false;
+      updateDrawModeUI();
+      openNewItemModal([
+        Number(Math.min(b.x1, b.x2).toFixed(4)),
+        Number(Math.min(b.y1, b.y2).toFixed(4)),
+        Number(Math.max(b.x1, b.x2).toFixed(4)),
+        Number(Math.max(b.y1, b.y2).toFixed(4)),
+      ]);
+    }
+
+    stage.addEventListener("pointerup", finishDraw);
+    stage.addEventListener("pointercancel", finishDraw);
+  }
+
+  function openNewItemModal(box) {
+    state.editingItemId = null;
+    state.pendingBox = box;
+    el("item-modal-title").textContent = "Nuevo artículo (4 vértices)";
+    el("item-nombre-input").value = "";
+    el("item-precio-input").value = "100.00";
+    el("item-delete-btn").classList.add("hidden");
+    el("item-modal").classList.remove("hidden");
+    el("item-nombre-input").focus();
+  }
+
+  function openEditItemModal(item) {
+    state.editingItemId = item.id;
+    state.pendingBox = null;
+    el("item-modal-title").textContent = "Editar artículo";
+    el("item-nombre-input").value = item.nombre;
+    el("item-precio-input").value = (item.precio_centavos / 100).toFixed(2);
+    if (item.estado === "disponible") {
+      el("item-delete-btn").classList.remove("hidden");
+    } else {
+      el("item-delete-btn").classList.add("hidden");
+    }
+    el("item-modal").classList.remove("hidden");
+  }
+
+  function closeItemModal() {
+    el("item-modal").classList.add("hidden");
+    state.editingItemId = null;
+    state.pendingBox = null;
+  }
+
+  // ---------------- BUYER VIEW ----------------
+  function openCobroStorageKey(puestoId) {
+    return "fiao_open_cobro_" + puestoId;
+  }
+
+  function saveOpenCobroId(puestoId, cobroId) {
+    try {
+      sessionStorage.setItem(openCobroStorageKey(puestoId), String(cobroId));
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+
+  function clearOpenCobroId(puestoId) {
+    try {
+      if (puestoId) sessionStorage.removeItem(openCobroStorageKey(puestoId));
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+
+  async function loadBuyerView(puestoId) {
+    state.view = "buyer";
+    state.puestoId = puestoId;
+    state.selectedItemIds.clear();
+
+    el("view-home").classList.add("hidden");
+    el("view-seller").classList.add("hidden");
+    el("view-buyer").classList.remove("hidden");
+
+    await refreshBuyerData();
+
+    try {
+      const savedId = sessionStorage.getItem(openCobroStorageKey(puestoId));
+      if (savedId) {
+        const cobro = await apiFetch("/api/cobros/" + encodeURIComponent(savedId));
+        if (!isTerminalCobroEstado(cobro.estado)) {
+          openCobroModal(cobro);
+        } else {
+          clearOpenCobroId(puestoId);
+          if (cobro.estado === "pagado") {
+            await refreshBuyerData(true);
+            showToast("¡Pago CoDi confirmado!", "ok");
+          }
+        }
+      }
+    } catch (_err) {
+      clearOpenCobroId(puestoId);
+    }
+
+    state.buyerPollTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      refreshBuyerData(true);
+    }, 4000);
+  }
+
+  async function refreshBuyerData(silent) {
+    try {
+      const data = await apiFetch("/api/puestos/" + encodeURIComponent(state.puestoId));
+      setDemoMode(data.demo_mode);
+      state.puestoData = data;
+
+      // Drop selected items that are no longer disponible
+      const availableIds = new Set(
+        data.items.filter((it) => it.estado === "disponible").map((it) => it.id)
+      );
+      Array.from(state.selectedItemIds).forEach((id) => {
+        if (!availableIds.has(id)) state.selectedItemIds.delete(id);
+      });
+
+      renderBuyerView(data);
+    } catch (err) {
+      if (!silent) showToast(err.message, "error");
+    }
+  }
+
+  function renderBuyerView(data) {
+    el("buyer-puesto-title").textContent = data.nombre;
+    const img = el("buyer-img");
+    if (img.getAttribute("src") !== data.imagen_url) {
+      img.src = data.imagen_url;
+    }
+
+    renderSvgPolygons(
+      el("buyer-svg"),
+      data.imagen_width,
+      data.imagen_height,
+      data.items,
+      "buyer"
+    );
+
+    const disponibles = data.items.filter((i) => i.estado === "disponible").length;
+    el("buyer-items-summary").textContent = disponibles + " de " + data.items.length + " disponibles";
+
+    const chips = el("buyer-chips-list");
+    clearChildren(chips);
+    data.items.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSelected = state.selectedItemIds.has(item.id);
+      btn.className =
+        "item-chip " +
+        (item.estado !== "disponible" ? item.estado : isSelected ? "selected" : "");
+      btn.disabled = item.estado !== "disponible";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "chip-name";
+      nameSpan.textContent = item.nombre;
+
+      const priceSpan = document.createElement("span");
+      priceSpan.className = "chip-price";
+      priceSpan.textContent = formatMXN(item.precio_centavos);
+
+      const stateSpan = document.createElement("span");
+      stateSpan.className = "chip-state";
+      stateSpan.textContent =
+        item.estado === "disponible"
+          ? isSelected
+            ? "Seleccionado"
+            : "Disponible"
+          : item.estado.toUpperCase();
+
+      btn.appendChild(nameSpan);
+      btn.appendChild(priceSpan);
+      btn.appendChild(stateSpan);
+      btn.addEventListener("click", () => toggleBuyerItem(item));
+      chips.appendChild(btn);
+    });
+
+    updateCartBar();
+  }
+
+  function toggleBuyerItem(item) {
+    if (item.estado !== "disponible") return;
+    if (state.selectedItemIds.has(item.id)) {
+      state.selectedItemIds.delete(item.id);
+    } else {
+      state.selectedItemIds.add(item.id);
+    }
+    if (state.puestoData) {
+      renderBuyerView(state.puestoData);
+    }
+  }
+
+  function updateCartBar() {
+    const bar = el("buyer-cart-bar");
+    if (!state.puestoData || state.selectedItemIds.size === 0 || state.view !== "buyer") {
+      bar.classList.add("hidden");
+      return;
+    }
+    const selectedItems = state.puestoData.items.filter((i) => state.selectedItemIds.has(i.id));
+    const totalCentavos = selectedItems.reduce((acc, it) => acc + it.precio_centavos, 0);
+
+    el("cart-count-text").textContent =
+      selectedItems.length === 1 ? "1 artículo" : selectedItems.length + " artículos";
+    el("cart-visual-total").textContent = formatMXN(totalCentavos);
+
+    if (state.demoMode) {
+      el("cart-demo-note").classList.remove("hidden");
+    } else {
+      el("cart-demo-note").classList.add("hidden");
+    }
+    bar.classList.remove("hidden");
+  }
+
+  // ---------------- CHECKOUT & POLLING ----------------
+  async function startCobro(metodo, telefono) {
+    const itemIds = Array.from(state.selectedItemIds);
+    if (!itemIds.length) {
+      showToast("Selecciona al menos un artículo", "error");
+      return;
+    }
+
+    try {
+      const cobro = await apiFetch("/api/cobros", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          puesto_id: state.puestoId,
+          item_ids: itemIds,
+          metodo,
+          telefono: telefono || null,
+        }),
+      });
+      state.selectedItemIds.clear();
+      openCobroModal(cobro);
+      refreshBuyerData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+      refreshBuyerData(true);
+    }
+  }
+
+  function isTerminalCobroEstado(estado) {
+    return ["pagado", "expirado", "conflicto", "fallido"].includes(estado);
+  }
+
+  function stopCobroTimers() {
+    if (state.cobroPollTimer) {
+      window.clearInterval(state.cobroPollTimer);
+      state.cobroPollTimer = null;
+    }
+    if (state.cobroCountdownTimer) {
+      window.clearInterval(state.cobroCountdownTimer);
+      state.cobroCountdownTimer = null;
+    }
+  }
+
+  function openCobroModal(cobro) {
+    stopCobroTimers();
+    state.activeCobro = cobro;
+    el("cobro-modal").classList.remove("hidden");
+    renderCobroModal(cobro);
+
+    if (!isTerminalCobroEstado(cobro.estado)) {
+      saveOpenCobroId(state.puestoId, cobro.id);
+      state.cobroPollTimer = window.setInterval(pollActiveCobro, 2000);
+      state.cobroCountdownTimer = window.setInterval(updateCobroCountdown, 1000);
+    } else {
+      clearOpenCobroId(state.puestoId);
+    }
+  }
+
+  function closeCobroModal() {
+    stopCobroTimers();
+    clearOpenCobroId(state.puestoId);
+    state.activeCobro = null;
+    el("cobro-modal").classList.add("hidden");
+    if (state.view === "buyer") refreshBuyerData(true);
+  }
+
+  function updateCobroCountdown() {
+    const cobro = state.activeCobro;
+    if (!cobro || isTerminalCobroEstado(cobro.estado)) {
+      el("cobro-countdown-label").textContent = "";
+      return;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remaining = Math.max(0, cobro.expira_en - nowSec);
+    const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
+    const secs = String(remaining % 60).padStart(2, "0");
+    el("cobro-countdown-label").textContent = "Vigencia: " + mins + ":" + secs;
+  }
+
+  function renderCobroModal(cobro) {
+    el("cobro-modal-title").textContent =
+      cobro.metodo === "qr" ? "Pagar con CoDi QR" : "Pagar con CoDi Push";
+    el("cobro-ref-label").textContent = "Ref #" + cobro.num_ref;
+
+    const banner = el("cobro-status-banner");
+    if (cobro.estado === "pagado") {
+      banner.textContent = "Pago confirmado en Banxico · Artículos marcados VENDIDO";
+      banner.className = "cobro-banner cobro-pagado";
+    } else if (cobro.estado === "expirado") {
+      banner.textContent = "Cobro expirado · Los artículos volvieron a estar disponibles";
+      banner.className = "cobro-banner cobro-error";
+    } else if (cobro.estado === "conflicto" || cobro.estado === "fallido") {
+      banner.textContent = "Cobro finalizado con estado: " + cobro.estado.toUpperCase();
+      banner.className = "cobro-banner cobro-error";
+    } else {
+      banner.textContent = "Apartado activo · Esperando autorización en app bancaria...";
+      banner.className = "cobro-banner cobro-pendiente";
+    }
+
+    const amountsEl = el("cobro-amounts");
+    clearChildren(amountsEl);
+    const visualLine = document.createElement("div");
+    visualLine.textContent = "Total del puesto: " + formatMXN(cobro.monto_visual_centavos);
+    amountsEl.appendChild(visualLine);
+
+    if (cobro.monto_cobrado_centavos !== cobro.monto_visual_centavos) {
+      const demoLine = document.createElement("div");
+      demoLine.className = "small";
+      demoLine.textContent =
+        "Monto real CoDi (Modo Demo): " + formatMXN(cobro.monto_cobrado_centavos);
+      amountsEl.appendChild(demoLine);
+    }
+
+    const qrBox = el("cobro-qr-container");
+    const pushBox = el("cobro-push-container");
+    if (cobro.metodo === "qr" && cobro.qr_string && !isTerminalCobroEstado(cobro.estado)) {
+      qrBox.classList.remove("hidden");
+      pushBox.classList.add("hidden");
+      renderQrToCanvas(el("cobro-qr-canvas"), cobro.qr_string, 280);
+    } else if (cobro.metodo === "pn" && !isTerminalCobroEstado(cobro.estado)) {
+      qrBox.classList.add("hidden");
+      pushBox.classList.remove("hidden");
+    } else {
+      qrBox.classList.add("hidden");
+      pushBox.classList.add("hidden");
+    }
+
+    const itemsSummary = el("cobro-items-summary");
+    clearChildren(itemsSummary);
+    const names = (cobro.items || []).map((i) => i.nombre).join(", ");
+    itemsSummary.textContent = "Artículos: " + names;
+
+    updateCobroCountdown();
+  }
+
+  async function pollActiveCobro() {
+    if (!state.activeCobro || document.visibilityState === "hidden") return;
+    const cobroId = state.activeCobro.id;
+    try {
+      const updated = await apiFetch("/api/cobros/" + encodeURIComponent(cobroId));
+      state.activeCobro = updated;
+      renderCobroModal(updated);
+
+      if (isTerminalCobroEstado(updated.estado)) {
+        stopCobroTimers();
+        clearOpenCobroId(state.puestoId);
+        refreshBuyerData(true);
+        if (updated.estado === "pagado") {
+          showToast("¡Pago CoDi confirmado!", "ok");
+        }
+      }
+    } catch (_err) {
+      // Retry on next tick unless terminal
+    }
+  }
+
+  // ---------------- ROUTER & EVENT WIRING ----------------
+  function routeCurrentUrl() {
+    stopAllTimers();
+    const path = window.location.pathname;
+    const params = new URLSearchParams(window.location.search);
+
+    if (path.startsWith("/v/")) {
+      const puestoId = decodeURIComponent(path.slice(3).split("/")[0]);
+      const token = params.get("token") || "";
+      loadSellerView(puestoId, token);
+      return;
+    }
+
+    if (path.startsWith("/p/")) {
+      const puestoId = decodeURIComponent(path.slice(3).split("/")[0]);
+      loadBuyerView(puestoId);
+      return;
+    }
+
+    loadHomeView();
+  }
+
+  function bindEvents() {
+    el("nav-home").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      navigateTo("/");
+    });
+    el("seller-back-home").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      navigateTo("/");
+    });
+    el("buyer-back-home").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      navigateTo("/");
+    });
+
+    el("create-puesto-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fileInput = el("puesto-foto-input");
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        showToast("Selecciona una foto primero", "error");
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        showToast("La imagen supera los 10 MB permitidos", "error");
+        return;
+      }
+
+      const btn = el("create-puesto-btn");
+      btn.disabled = true;
+      btn.textContent = "Procesando foto...";
+      try {
+        const fd = new FormData();
+        fd.append("imagen", file);
+        fd.append("nombre", el("puesto-nombre-input").value.trim() || "Mi Puesto de Bazar");
+        const created = await apiFetch("/api/puestos", { method: "POST", body: fd });
+        saveMyPuesto(created.id, created.nombre, created.edit_token);
+        fileInput.value = "";
+        navigateTo("/v/" + encodeURIComponent(created.id) + "?token=" + encodeURIComponent(created.edit_token));
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Crear puesto en 1 foto";
+      }
+    });
+
+    el("toggle-draw-btn").addEventListener("click", () => {
+      state.drawMode = !state.drawMode;
+      updateDrawModeUI();
+    });
+
+    el("publish-puesto-btn").addEventListener("click", async () => {
+      try {
+        await apiFetch(
+          "/api/puestos/" + encodeURIComponent(state.puestoId),
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Edit-Token": state.editToken,
+            },
+            body: JSON.stringify({ publicado: true }),
+          }
+        );
+        showToast("Puesto publicado y listo para cobrar", "ok");
+        refreshSellerData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    el("seller-preview-link").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      navigateTo("/p/" + encodeURIComponent(state.puestoId));
+    });
+
+    el("copy-share-url-btn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(el("share-url-input").value);
+        showToast("Enlace copiado", "ok");
+      } catch (_err) {
+        el("share-url-input").select();
+      }
+    });
+
+    el("save-puesto-qr-btn").addEventListener("click", () => {
+      downloadCanvasPng(el("puesto-qr-canvas"), "fiao-puesto-" + state.puestoId + ".png");
+    });
+
+    el("save-cobro-qr-btn").addEventListener("click", () => {
+      const ref = state.activeCobro ? state.activeCobro.num_ref : "codi";
+      downloadCanvasPng(el("cobro-qr-canvas"), "fiao-codi-ref-" + ref + ".png");
+    });
+
+    el("item-modal-close").addEventListener("click", closeItemModal);
+    el("item-modal-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const nombre = el("item-nombre-input").value.trim();
+      const precioNum = Number(el("item-precio-input").value);
+      const precioCentavos = Math.round(precioNum * 100);
+      if (!nombre || !Number.isFinite(precioCentavos) || precioCentavos < 1 || precioCentavos > 800000) {
+        showToast("Ingresa nombre y precio entre $0.01 y $8,000.00 MXN", "error");
+        return;
+      }
+
+      try {
+        if (state.editingItemId) {
+          await apiFetch("/api/items/" + encodeURIComponent(state.editingItemId), {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Edit-Token": state.editToken,
+            },
+            body: JSON.stringify({ nombre, precio_centavos: precioCentavos }),
+          });
+        } else if (state.pendingBox) {
+          await apiFetch("/api/puestos/" + encodeURIComponent(state.puestoId) + "/items", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Edit-Token": state.editToken,
+            },
+            body: JSON.stringify({
+              nombre,
+              precio_centavos: precioCentavos,
+              box: state.pendingBox,
+            }),
+          });
+        }
+        closeItemModal();
+        refreshSellerData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    el("item-delete-btn").addEventListener("click", async () => {
+      if (!state.editingItemId) return;
+      try {
+        await apiFetch("/api/items/" + encodeURIComponent(state.editingItemId), {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Edit-Token": state.editToken,
+          },
+          body: JSON.stringify({ eliminar: true }),
+        });
+        closeItemModal();
+        refreshSellerData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    el("pay-qr-btn").addEventListener("click", () => startCobro("qr", null));
+    el("pay-push-open-btn").addEventListener("click", () => {
+      el("push-phone-input").value = "";
+      el("push-modal").classList.remove("hidden");
+      el("push-phone-input").focus();
+    });
+    el("push-modal-close").addEventListener("click", () => {
+      el("push-phone-input").value = "";
+      el("push-modal").classList.add("hidden");
+    });
+
+    el("push-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const phoneInput = el("push-phone-input");
+      const phone = phoneInput.value.replace(/\D+/g, "");
+      if (!/^\d{10}$/.test(phone)) {
+        showToast("El celular debe tener exactamente 10 dígitos", "error");
+        return;
+      }
+      phoneInput.value = "";
+      el("push-modal").classList.add("hidden");
+      await startCobro("pn", phone);
+    });
+
+    el("cobro-modal-close").addEventListener("click", closeCobroModal);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        if (state.activeCobro && !isTerminalCobroEstado(state.activeCobro.estado)) {
+          pollActiveCobro();
+        }
+        if (state.view === "seller") refreshSellerData(true);
+        if (state.view === "buyer") refreshBuyerData(true);
+      }
+    });
+
+    window.addEventListener("popstate", routeCurrentUrl);
+    setupSellerDrawing();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindEvents();
+    routeCurrentUrl();
+  });
+})();

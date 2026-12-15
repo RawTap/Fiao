@@ -1,0 +1,13 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+data/
+*.db
+*.db-wal
+*.db-shm
+models/*.onnx
+!models/.gitkeep
