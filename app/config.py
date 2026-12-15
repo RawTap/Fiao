@@ -40,7 +40,11 @@ def is_placeholder_secret(value: str) -> bool:
     if not cleaned:
         return True
     lowered = cleaned.lower()
-    return "xxxxxxxx" in lowered or lowered in ("pey_test_", "whsec_")
+    return (
+        "xxxxxxxx" in lowered
+        or "reemplaza_con_" in lowered
+        or lowered in ("pey_test_", "whsec_")
+    )
 
 
 @dataclass(frozen=True)

@@ -507,8 +507,8 @@ def test_placeholder_credentials_detected_and_concept_sanitized(tmp_path: Path) 
     assert sanitize_concept("Zine Risografia #04") == "Zine Risografia 04"
 
     placeholder_settings = Settings(
-        pey_api_key="pey_test_xxxxxxxxxxxxxxxxxxxxxxxxx",
-        pey_webhook_secret="whsec_xxxxxxxxxxxxxxxxxxxxxxxxx",
+        pey_api_key="pey_test_" + ("x" * 25),
+        pey_webhook_secret="REEMPLAZA_CON_TU_WEBHOOK_SECRET",
         pey_base_url="https://api.pey.mx",
         demo_mode=True,
         cobro_expiration_seconds=600,
@@ -531,6 +531,20 @@ def test_placeholder_credentials_detected_and_concept_sanitized(tmp_path: Path) 
         )
         assert r_cobro.status_code == 503
         assert "PEY_API_KEY real" in r_cobro.json()["detail"]
+
+    whsec_placeholder = Settings(
+        pey_api_key="REEMPLAZA_CON_TU_API_KEY",
+        pey_webhook_secret="whsec_" + ("x" * 25),
+        pey_base_url="https://api.pey.mx",
+        demo_mode=True,
+        cobro_expiration_seconds=600,
+        data_dir=tmp_path / "data2",
+        db_path=tmp_path / "data2" / "fiao.db",
+        uploads_dir=tmp_path / "data2" / "uploads",
+        cv_model_path=tmp_path / "models" / "missing.onnx",
+    )
+    assert whsec_placeholder.has_valid_pey_key is False
+    assert whsec_placeholder.has_valid_webhook_secret is False
 
 
 def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
