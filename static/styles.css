@@ -543,6 +543,32 @@ input[type="file"] {
   flex-shrink: 0;
 }
 
+.photo-tips {
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+}
+
+.photo-tips summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.photo-tips ul {
+  margin: 8px 0 6px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.photo-tips p {
+  margin: 0;
+}
+
 .btn-sm {
   padding: 7px 10px;
   font-size: 0.85rem;

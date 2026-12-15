@@ -37,6 +37,18 @@
             <label for="puesto-foto-input">Foto de tu mesa (máx. 10 MB)</label>
             <input id="puesto-foto-input" type="file" accept="image/*" capture="environment" required>
           </div>
+          <details class="photo-tips" open>
+            <summary>Cómo tomar la foto para que la IA detecte todo</summary>
+            <ul>
+              <li><strong>Separa un poco cada artículo</strong>; si se enciman o están amontonados, la IA los junta o los omite.</li>
+              <li><strong>Toma la foto desde arriba</strong> o de frente, con la mesa completa en el cuadro.</li>
+              <li><strong>Buena luz y fondo liso</strong> (mantel o mesa); evita contraluz y fondos con mucho estampado.</li>
+              <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, crea otro puesto con una segunda foto.</li>
+            </ul>
+            <p class="muted small">
+              La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con "Dibujar caja" en 2 segundos.
+            </p>
+          </details>
           <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
             Crear puesto en 1 foto
           </button>

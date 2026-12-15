@@ -1272,13 +1272,21 @@
         fileInput.value = "";
         navigateTo("/v/" + encodeURIComponent(created.id) + "?token=" + encodeURIComponent(created.edit_token));
         const detectedCount = (created.items || []).length;
-        if (detectedCount > 0) {
+        if (detectedCount >= 3) {
           showToast(
-            "IA detectó " + detectedCount + " artículos. Toca cada uno para ajustar nombre y precio.",
+            "IA detectó " + detectedCount + " artículos. Toca cada uno para ajustar nombre y precio; si faltó alguno, usa '+ Dibujar caja'.",
+            "ok"
+          );
+        } else if (detectedCount > 0) {
+          showToast(
+            "IA detectó solo " + detectedCount + ". Marca los demás con '+ Dibujar caja' (tip: separa los artículos y toma la foto desde arriba).",
             "ok"
           );
         } else {
-          showToast("Foto lista. Usa '+ Dibujar caja (4 vértices)' para marcar tus artículos.", "ok");
+          showToast(
+            "La IA no reconoció artículos en esta foto. Márcalos con '+ Dibujar caja (4 vértices)'; con buena luz y artículos separados detecta más.",
+            "ok"
+          );
         }
       } catch (err) {
         showToast(err.message, "error");
