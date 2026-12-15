@@ -31,6 +31,7 @@
     sellerPollTimer: null,
     buyerPollTimer: null,
     fotoPreviewUrl: null,
+    cobroPaidTimestamp: null,
   };
 
   function el(id) {
@@ -1381,6 +1382,7 @@
   function openCobroModal(cobro) {
     stopCobroTimers();
     state.activeCobro = cobro;
+    state.cobroPaidTimestamp = null;
     el("cobro-modal").classList.remove("hidden");
     renderCobroModal(cobro);
 
@@ -1397,6 +1399,7 @@
     stopCobroTimers();
     clearOpenCobroId(state.puestoId);
     state.activeCobro = null;
+    state.cobroPaidTimestamp = null;
     el("cobro-modal").classList.add("hidden");
     if (state.view === "buyer") refreshBuyerData(true);
   }
@@ -1411,72 +1414,137 @@
     const remaining = Math.max(0, cobro.expira_en - nowSec);
     const mins = String(Math.floor(remaining / 60)).padStart(2, "0");
     const secs = String(remaining % 60).padStart(2, "0");
-    el("cobro-countdown-label").textContent = "Vigencia: " + mins + ":" + secs;
+    el("cobro-countdown-label").textContent = "Vence en " + mins + ":" + secs;
   }
 
   function renderCobroModal(cobro) {
-    el("cobro-modal-title").textContent =
-      cobro.metodo === "qr" ? "Pagar con CoDi QR" : "Pagar con CoDi Push";
+    const isPaid = cobro.estado === "pagado";
+    const isPending = !isTerminalCobroEstado(cobro.estado);
+    const isDemoCharge = cobro.monto_cobrado_centavos !== cobro.monto_visual_centavos;
+    const itemList = Array.isArray(cobro.items) ? cobro.items : [];
+    const names = itemList.map((i) => i.nombre).join(", ");
+    const puestoNombre = (state.puestoData && state.puestoData.nombre) || "";
+
+    const modalHead = el("cobro-modal-head");
+    const modalTitle = el("cobro-modal-title");
+    const activeView = el("cobro-active-view");
+    const successView = el("cobro-success-view");
+
+    modalTitle.textContent = "Paga con CoDi";
     el("cobro-ref-label").textContent = "Ref #" + cobro.num_ref;
 
     const puestoNameEl = el("cobro-puesto-name");
-    if (state.puestoData && state.puestoData.nombre) {
-      puestoNameEl.textContent = state.puestoData.nombre;
-      puestoNameEl.classList.remove("hidden");
-    } else {
-      puestoNameEl.textContent = "";
-      puestoNameEl.classList.add("hidden");
+    puestoNameEl.textContent = puestoNombre;
+
+    if (isPaid) {
+      activeView.classList.add("hidden");
+      successView.classList.remove("hidden");
+      modalTitle.classList.add("hidden");
+      modalHead.classList.add("is-paid");
+
+      el("cobro-receipt-item-label").textContent = itemList.length > 1 ? "Artículos" : "Artículo";
+      el("cobro-receipt-items").textContent = names;
+
+      const puestoRow = el("cobro-receipt-puesto-row");
+      if (puestoNombre) {
+        puestoRow.classList.remove("hidden");
+        el("cobro-receipt-puesto").textContent = puestoNombre;
+      } else {
+        puestoRow.classList.add("hidden");
+        el("cobro-receipt-puesto").textContent = "";
+      }
+
+      el("cobro-receipt-amount").textContent =
+        formatMXN(cobro.monto_cobrado_centavos) + (isDemoCharge ? " (demo)" : "");
+
+      const rawPaid = cobro.date_paid || cobro.paid_at;
+      const paidDate = rawPaid
+        ? new Date(Number(rawPaid) * 1000)
+        : state.cobroPaidTimestamp || (state.cobroPaidTimestamp = new Date());
+      el("cobro-receipt-date").textContent = new Intl.DateTimeFormat("es-MX", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(paidDate);
+
+      const trackingVal = cobro.tracking_key || cobro.clave_rastreo || "";
+      const trackingRow = el("cobro-receipt-tracking-row");
+      if (trackingVal) {
+        trackingRow.classList.remove("hidden");
+        el("cobro-receipt-tracking").textContent = String(trackingVal);
+      } else {
+        trackingRow.classList.add("hidden");
+        el("cobro-receipt-tracking").textContent = "";
+      }
+
+      el("cobro-receipt-ref").textContent = "Ref #" + cobro.num_ref;
+      updateCobroCountdown();
+      return;
     }
 
-    const banner = el("cobro-status-banner");
-    if (cobro.estado === "pagado") {
-      banner.textContent = "Pago confirmado en Banxico · Artículos marcados VENDIDO";
-      banner.className = "cobro-banner cobro-pagado";
-    } else if (cobro.estado === "expirado") {
-      banner.textContent = "Cobro expirado · Los artículos volvieron a estar disponibles";
-      banner.className = "cobro-banner cobro-error";
-    } else if (cobro.estado === "conflicto" || cobro.estado === "fallido") {
-      banner.textContent = "Cobro finalizado con estado: " + cobro.estado.toUpperCase();
-      banner.className = "cobro-banner cobro-error";
-    } else {
-      banner.textContent = "Apartado activo · Esperando autorización en app bancaria...";
-      banner.className = "cobro-banner cobro-pendiente";
-    }
+    activeView.classList.remove("hidden");
+    successView.classList.add("hidden");
+    modalTitle.classList.remove("hidden");
+    modalHead.classList.remove("is-paid");
 
     const amountsEl = el("cobro-amounts");
     clearChildren(amountsEl);
-    const visualLine = document.createElement("div");
-    const isSingleItem = Array.isArray(cobro.items) && cobro.items.length === 1;
-    visualLine.textContent =
-      (isSingleItem ? "Tu artículo: " : "Total artículos: ") + formatMXN(cobro.monto_visual_centavos);
-    amountsEl.appendChild(visualLine);
+    const heroAmount = document.createElement("div");
+    heroAmount.className = "cobro-amount-hero";
+    heroAmount.textContent = formatMXN(cobro.monto_cobrado_centavos);
+    amountsEl.appendChild(heroAmount);
 
-    if (cobro.monto_cobrado_centavos !== cobro.monto_visual_centavos) {
+    if (isDemoCharge) {
       const demoLine = document.createElement("div");
-      demoLine.className = "small";
-      demoLine.textContent =
-        "Cargo real en CoDi: " + formatMXN(cobro.monto_cobrado_centavos);
+      demoLine.className = "cobro-amount-demo";
+      const visualPesos = "$" + (cobro.monto_visual_centavos / 100).toFixed(2);
+      const subject = itemList.length > 1 ? "estos artículos cuestan " : "este artículo cuesta ";
+      const chargeCopy =
+        cobro.monto_cobrado_centavos === 1
+          ? "Hoy se cobra solo 1 centavo."
+          : "Hoy se cobra " + formatMXN(cobro.monto_cobrado_centavos) + ".";
+      demoLine.textContent = "Modo demo: " + subject + visualPesos + ". " + chargeCopy;
       amountsEl.appendChild(demoLine);
     }
 
+    const banner = el("cobro-status-banner");
+    const statusRow = el("cobro-status-row");
+    if (isPending) {
+      banner.classList.add("hidden");
+      statusRow.classList.remove("hidden");
+      el("cobro-status-text").textContent = "Esperando tu pago…";
+    } else {
+      statusRow.classList.add("hidden");
+      banner.classList.remove("hidden");
+      if (cobro.estado === "expirado") {
+        banner.textContent = "Cobro expirado · Los artículos volvieron a estar disponibles";
+      } else {
+        banner.textContent = "Cobro finalizado con estado: " + cobro.estado.toUpperCase();
+      }
+      banner.className = "cobro-banner cobro-error";
+    }
+
     const qrBox = el("cobro-qr-container");
+    const qrActions = el("cobro-qr-actions");
     const pushBox = el("cobro-push-container");
-    if (cobro.metodo === "qr" && cobro.qr_string && !isTerminalCobroEstado(cobro.estado)) {
+    if (cobro.metodo === "qr" && cobro.qr_string && isPending) {
       qrBox.classList.remove("hidden");
+      qrActions.classList.remove("hidden");
       pushBox.classList.add("hidden");
-      renderQrToCanvas(el("cobro-qr-canvas"), cobro.qr_string, 280);
-    } else if (cobro.metodo === "pn" && !isTerminalCobroEstado(cobro.estado)) {
+      renderQrToCanvas(el("cobro-qr-canvas"), cobro.qr_string, 240);
+    } else if (cobro.metodo === "pn" && isPending) {
       qrBox.classList.add("hidden");
+      qrActions.classList.add("hidden");
       pushBox.classList.remove("hidden");
     } else {
       qrBox.classList.add("hidden");
+      qrActions.classList.add("hidden");
       pushBox.classList.add("hidden");
     }
 
     const itemsSummary = el("cobro-items-summary");
     clearChildren(itemsSummary);
-    const names = (cobro.items || []).map((i) => i.nombre).join(", ");
-    itemsSummary.textContent = "Artículos: " + names;
+    itemsSummary.textContent =
+      names && puestoNombre ? names + " · " + puestoNombre : names || puestoNombre;
 
     updateCobroCountdown();
   }
@@ -1786,6 +1854,20 @@
     });
 
     el("cobro-modal-close").addEventListener("click", closeCobroModal);
+    el("cobro-back-puesto-btn").addEventListener("click", closeCobroModal);
+    el("cobro-switch-push-btn").addEventListener("click", () => {
+      if (state.selectedItemIds.size > 0) {
+        closeCobroModal();
+        el("push-phone-input").value = "";
+        el("push-modal").classList.remove("hidden");
+        el("push-phone-input").focus();
+      } else {
+        showToast(
+          "Tu artículo ya tiene un QR activo. Guarda este QR para pagarlo desde tu banco, o selecciona otro artículo para pagar con Push.",
+          "ok"
+        );
+      }
+    });
     el("reset-examples-home-btn").addEventListener("click", () => triggerResetExamples(null));
     el("reset-example-buyer-btn").addEventListener("click", () => triggerResetExamples(state.puestoId));
 

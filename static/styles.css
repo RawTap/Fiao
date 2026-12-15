@@ -1399,34 +1399,171 @@ input[type="file"] {
   color: #991b1b;
 }
 
-.cobro-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.88rem;
-  font-weight: 600;
-  margin-bottom: 8px;
+.cobro-modal-card {
+  max-width: 400px;
+  padding: 14px 16px;
 }
 
-.cobro-puesto-name {
+.cobro-modal-head {
+  margin-bottom: 2px;
+}
+
+.cobro-modal-head.is-paid {
+  justify-content: flex-end;
+}
+
+.cobro-title {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
   font-weight: 700;
+  font-size: 1.15rem;
+  margin: 0;
+  text-decoration: none;
   color: var(--cafe);
-  margin-bottom: 4px;
-}
-
-.cobro-trust {
-  margin: 0 0 10px;
-  font-size: 0.84rem;
-  color: var(--cafe-muted);
-  background: var(--crema);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 10px;
-  text-align: center;
 }
 
 .cobro-amounts {
-  font-size: 0.95rem;
+  text-align: center;
+  margin: 0 0 10px;
+}
+
+.cobro-amount-hero {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 2.25rem;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--cafe);
+}
+
+.cobro-amount-demo {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  line-height: 1.32;
+  color: var(--cafe-muted);
+}
+
+.cobro-qr-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px;
+  margin: 0 auto 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  box-shadow: 0 2px 8px rgba(42, 26, 20, 0.06);
+}
+
+#cobro-qr-canvas {
+  display: block;
+  width: min(232px, 64vw);
+  max-width: 240px;
+  height: auto;
+  background: #ffffff;
+}
+
+.cobro-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--crema);
+  border-radius: 10px;
+  padding: 9px 12px;
   margin-bottom: 10px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--cafe);
+}
+
+.cobro-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cobro-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--crema-oscura);
+  border-top-color: var(--cafe-muted);
+  animation: cobroSpin 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes cobroSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cobro-countdown {
+  font-variant-numeric: tabular-nums;
+  color: var(--cafe-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cobro-qr-actions {
+  margin-bottom: 10px;
+}
+
+.cobro-save-btn {
+  min-height: 44px;
+}
+
+.cobro-push-tip {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--cafe-muted);
+  text-align: center;
+}
+
+.cobro-inline-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--cafe);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.cobro-trust-inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--cafe-muted);
+}
+
+.cobro-footer-meta {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cobro-items-line {
+  font-size: 0.78rem;
+  color: var(--cafe-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cobro-ref-footer {
+  font-size: 11px;
+  color: var(--cafe-muted);
 }
 
 .push-box {
@@ -1438,8 +1575,88 @@ input[type="file"] {
   margin-bottom: 10px;
 }
 
-.cobro-items-list {
-  margin-top: 10px;
+.cobro-success-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+
+.cobro-success-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 999px;
+  background: var(--verde);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: cobroSuccessIn 200ms ease-out both;
+}
+
+@keyframes cobroSuccessIn {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cobro-success-badge,
+  .cobro-spinner {
+    animation: none;
+  }
+}
+
+.cobro-success-title {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.48rem;
+  margin: 2px 0 0;
+  color: var(--cafe);
+}
+
+.cobro-success-sub {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--cafe-muted);
+}
+
+.cobro-receipt {
+  width: 100%;
+  background: var(--crema);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 4px 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.cobro-receipt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
   font-size: 0.86rem;
-  color: var(--muted);
+}
+
+.cobro-receipt-label {
+  color: var(--cafe-muted);
+  flex-shrink: 0;
+}
+
+.cobro-receipt-val {
+  color: var(--cafe);
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
 }

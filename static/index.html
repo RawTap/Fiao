@@ -364,32 +364,91 @@
 
   <!-- MODAL COBRO ACTIVO -->
   <div id="cobro-modal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="cobro-modal-title">Cobro CoDi</h2>
+    <div class="modal-card cobro-modal-card">
+      <div id="cobro-modal-head" class="modal-head cobro-modal-head">
+        <h2 id="cobro-modal-title" class="cobro-title">Paga con CoDi</h2>
         <button id="cobro-modal-close" type="button" class="icon-btn" aria-label="Cerrar">&times;</button>
       </div>
-      <div class="cobro-body">
-        <div id="cobro-status-banner" class="cobro-banner cobro-pendiente">Esperando pago en Banxico...</div>
-        <div class="cobro-meta">
-          <span id="cobro-ref-label"></span>
-          <span id="cobro-countdown-label"></span>
-        </div>
-        <div id="cobro-puesto-name" class="cobro-puesto-name hidden"></div>
-        <p class="cobro-trust">Pagas directo al vendedor, sin comisión</p>
+
+      <div id="cobro-active-view" class="cobro-body">
+        <div id="cobro-status-banner" class="cobro-banner cobro-error hidden"></div>
         <div id="cobro-amounts" class="cobro-amounts"></div>
 
-        <div id="cobro-qr-container" class="qr-box hidden">
+        <div id="cobro-qr-container" class="cobro-qr-card hidden">
           <canvas id="cobro-qr-canvas"></canvas>
-          <button id="save-cobro-qr-btn" type="button" class="btn btn-secondary">Guardar QR</button>
-          <p class="muted small">Escanea desde tu app bancaria o guarda la imagen para leerla desde tu galería.</p>
         </div>
 
         <div id="cobro-push-container" class="push-box hidden">
           <p>Se envió la notificación CoDi a tu app bancaria. Autoriza la transferencia para marcar el artículo como <strong>VENDIDO</strong>.</p>
         </div>
 
-        <div id="cobro-items-summary" class="cobro-items-list"></div>
+        <div id="cobro-status-row" class="cobro-status-row">
+          <span class="cobro-status-left">
+            <span class="cobro-spinner" aria-hidden="true"></span>
+            <span id="cobro-status-text">Esperando tu pago…</span>
+          </span>
+          <span id="cobro-countdown-label" class="cobro-countdown"></span>
+        </div>
+
+        <div id="cobro-qr-actions" class="cobro-qr-actions hidden">
+          <button id="save-cobro-qr-btn" type="button" class="btn btn-outline-cafe btn-block cobro-save-btn">Guardar QR</button>
+          <p class="cobro-push-tip">
+            ¿Estás en el celular de tu banco? Guarda el QR o
+            <button id="cobro-switch-push-btn" type="button" class="cobro-inline-link">paga con Push</button>.
+          </p>
+        </div>
+
+        <p class="cobro-trust-inline">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#1E8E5A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>Pagas directo al vendedor, sin comisión</span>
+        </p>
+
+        <div class="cobro-footer-meta">
+          <div id="cobro-items-summary" class="cobro-items-line"></div>
+          <span id="cobro-puesto-name" class="hidden"></span>
+          <div id="cobro-ref-label" class="cobro-ref-footer"></div>
+        </div>
+      </div>
+
+      <div id="cobro-success-view" class="cobro-success-view hidden">
+        <div class="cobro-success-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </div>
+        <h3 class="cobro-success-title">¡Pago confirmado!</h3>
+        <p class="cobro-success-sub">Tu banco confirmó el pago vía CoDi.</p>
+
+        <div class="cobro-receipt">
+          <div class="cobro-receipt-row">
+            <span id="cobro-receipt-item-label" class="cobro-receipt-label">Artículo</span>
+            <span id="cobro-receipt-items" class="cobro-receipt-val"></span>
+          </div>
+          <div id="cobro-receipt-puesto-row" class="cobro-receipt-row hidden">
+            <span class="cobro-receipt-label">Puesto</span>
+            <span id="cobro-receipt-puesto" class="cobro-receipt-val"></span>
+          </div>
+          <div class="cobro-receipt-row">
+            <span class="cobro-receipt-label">Monto pagado</span>
+            <span id="cobro-receipt-amount" class="cobro-receipt-val"></span>
+          </div>
+          <div class="cobro-receipt-row">
+            <span class="cobro-receipt-label">Fecha y hora</span>
+            <span id="cobro-receipt-date" class="cobro-receipt-val"></span>
+          </div>
+          <div id="cobro-receipt-tracking-row" class="cobro-receipt-row hidden">
+            <span class="cobro-receipt-label">Clave de rastreo</span>
+            <span id="cobro-receipt-tracking" class="cobro-receipt-val"></span>
+          </div>
+          <div class="cobro-receipt-row">
+            <span class="cobro-receipt-label">Referencia</span>
+            <span id="cobro-receipt-ref" class="cobro-receipt-val"></span>
+          </div>
+        </div>
+
+        <button id="cobro-back-puesto-btn" type="button" class="btn btn-primary btn-block">Volver al puesto</button>
       </div>
     </div>
   </div>
