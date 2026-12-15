@@ -30,6 +30,7 @@
     cobroCountdownTimer: null,
     sellerPollTimer: null,
     buyerPollTimer: null,
+    fotoPreviewUrl: null,
   };
 
   function el(id) {
@@ -170,9 +171,33 @@
   }
 
   // ---------------- HOME VIEW ----------------
+  function updateFotoDropzonePreview(file) {
+    if (state.fotoPreviewUrl) {
+      URL.revokeObjectURL(state.fotoPreviewUrl);
+      state.fotoPreviewUrl = null;
+    }
+    const placeholder = el("puesto-foto-placeholder");
+    const preview = el("puesto-foto-preview");
+    const previewImg = el("puesto-foto-preview-img");
+    const filenameEl = el("puesto-foto-filename");
+    if (!file) {
+      placeholder.classList.remove("hidden");
+      preview.classList.add("hidden");
+      previewImg.removeAttribute("src");
+      filenameEl.textContent = "";
+      return;
+    }
+    state.fotoPreviewUrl = URL.createObjectURL(file);
+    previewImg.src = state.fotoPreviewUrl;
+    filenameEl.textContent = file.name || "foto-mesa.jpg";
+    placeholder.classList.add("hidden");
+    preview.classList.remove("hidden");
+  }
+
   async function loadHomeView() {
     const seq = state.routeSeq;
     state.view = "home";
+    el("page-toldo").classList.remove("hidden");
     el("view-home").classList.remove("hidden");
     el("view-seller").classList.add("hidden");
     el("view-buyer").classList.add("hidden");
@@ -216,10 +241,22 @@
       title.textContent = p.nombre;
       body.appendChild(title);
 
-      const stats = document.createElement("span");
-      stats.className = "muted small";
-      stats.textContent = p.disponibles + " disponibles · " + p.vendidos + " vendidos";
-      body.appendChild(stats);
+      const chips = document.createElement("div");
+      chips.className = "puesto-card-chips";
+
+      const dispChip = document.createElement("span");
+      dispChip.className = "legend-chip legend-disp";
+      dispChip.textContent =
+        "● " + p.disponibles + (p.disponibles === 1 ? " disponible" : " disponibles");
+      chips.appendChild(dispChip);
+
+      const vendChip = document.createElement("span");
+      vendChip.className = "legend-chip legend-vend";
+      vendChip.textContent =
+        "✕ " + p.vendidos + (p.vendidos === 1 ? " vendido" : " vendidos");
+      chips.appendChild(vendChip);
+
+      body.appendChild(chips);
 
       const actions = document.createElement("div");
       actions.className = "puesto-card-actions";
@@ -227,7 +264,7 @@
       const openBtn = document.createElement("a");
       openBtn.href = "/p/" + encodeURIComponent(p.id);
       openBtn.className = "btn btn-primary btn-block";
-      openBtn.textContent = "Abrir puesto de ejemplo";
+      openBtn.textContent = "Probar este puesto";
       openBtn.addEventListener("click", (ev) => {
         ev.preventDefault();
         navigateTo("/p/" + encodeURIComponent(p.id));
@@ -352,15 +389,22 @@
     svgNode.appendChild(labelsGroup);
 
     const labelScale = Math.max(0.48, Math.min(1.05, Math.max(width, height) / 1150));
-    const fontSize = Math.round(21 * labelScale);
-    const boxHeight = Math.round(33 * labelScale);
+    const isBuyer = mode === "buyer";
+    const renderedW = svgNode.clientWidth || Math.min(window.innerWidth || 390, 980);
+    const unitsPerPx = width / Math.max(280, renderedW);
+    const fontSize = isBuyer
+      ? Math.max(Math.round(21 * labelScale), Math.ceil(13.5 * unitsPerPx))
+      : Math.round(21 * labelScale);
+    const boxHeight = isBuyer ? Math.round(fontSize * 1.62) : Math.round(33 * labelScale);
     const halfBoxH = boxHeight / 2;
-    const charWidth = 13.2 * labelScale;
-    const rx = Math.round(10 * labelScale);
+    const charWidth = isBuyer ? fontSize * 0.6 : 13.2 * labelScale;
+    const padX = isBuyer ? Math.round(fontSize * 0.85) : Math.round(20 * labelScale);
+    const rx = isBuyer ? Math.round(boxHeight * 0.28) : Math.round(10 * labelScale);
     const strokeW = Math.max(2, Math.round(4.2 * labelScale));
 
     items.forEach((item, idx) => {
       const itemNum = idx + 1;
+      const isBuyerSelected = isBuyer && state.selectedItemIds.has(item.id);
       const ptsAttr = (item.polygon || [])
         .map((pt) => (pt[0] * width).toFixed(1) + "," + (pt[1] * height).toFixed(1))
         .join(" ");
@@ -374,7 +418,7 @@
       } else if (item.estado === "apartado") {
         cls = "poly-apartado";
       } else if (
-        (mode === "buyer" && state.selectedItemIds.has(item.id)) ||
+        isBuyerSelected ||
         (mode === "seller" && (state.editingItemId === item.id || state.highlightedItemId === item.id))
       ) {
         cls = "poly-selected";
@@ -404,15 +448,22 @@
           labelText = "#" + itemNum + " · " + formatMXN(item.precio_centavos).replace(" MXN", "");
         }
       } else {
+        const shortPrice =
+          item.precio_centavos % 100 === 0
+            ? "$" + (item.precio_centavos / 100).toFixed(0)
+            : formatMXN(item.precio_centavos).replace(" MXN", "");
         labelText =
           item.estado === "vendido"
             ? "VENDIDO"
             : item.estado === "apartado"
-            ? "APARTADO"
-            : formatMXN(item.precio_centavos).replace(" MXN", "");
+            ? "◐ APARTADO"
+            : isBuyerSelected
+            ? "✓ " + shortPrice
+            : shortPrice;
       }
 
-      const boxWidth = Math.round(Math.max(88 * labelScale, labelText.length * charWidth + 20 * labelScale));
+      const minBoxW = isBuyer ? Math.round(fontSize * 2.4) : Math.round(88 * labelScale);
+      const boxWidth = Math.round(Math.max(minBoxW, labelText.length * charWidth + padX));
       const minCx = Math.min(width / 2, boxWidth / 2 + 4);
       const maxCx = Math.max(width / 2, width - boxWidth / 2 - 4);
       const minCy = Math.min(height / 2, halfBoxH + 4);
@@ -422,6 +473,26 @@
         y: Math.max(minCy, Math.min(maxCy, rawCenter.y)),
       };
 
+      if (isBuyer && item.estado === "disponible") {
+        const hitSize = Math.ceil(46 * unitsPerPx);
+        const hitW = Math.max(boxWidth, hitSize);
+        const hitH = Math.max(boxHeight, hitSize);
+        const hitRect = document.createElementNS(SVG_NS, "rect");
+        hitRect.setAttribute("x", Math.max(0, center.x - hitW / 2).toFixed(1));
+        hitRect.setAttribute("y", Math.max(0, center.y - hitH / 2).toFixed(1));
+        hitRect.setAttribute("width", String(Math.min(width, hitW)));
+        hitRect.setAttribute("height", String(Math.min(height, hitH)));
+        hitRect.setAttribute("fill", "transparent");
+        hitRect.setAttribute("stroke", "none");
+        hitRect.style.cursor = "pointer";
+        hitRect.addEventListener("click", (ev) => {
+          if (state.drawMode) return;
+          ev.stopPropagation();
+          toggleBuyerItem(item);
+        });
+        polysGroup.insertBefore(hitRect, polysGroup.firstChild);
+      }
+
       const rect = document.createElementNS(SVG_NS, "rect");
       rect.setAttribute("x", (center.x - boxWidth / 2).toFixed(1));
       rect.setAttribute("y", (center.y - halfBoxH).toFixed(1));
@@ -430,18 +501,49 @@
       rect.setAttribute("rx", String(rx));
       rect.setAttribute(
         "class",
-        "svg-label-bg" + (item.estado === "vendido" ? " vendido" : item.estado === "apartado" ? " apartado" : "")
+        "svg-label-bg" +
+          (item.estado === "vendido"
+            ? " vendido"
+            : item.estado === "apartado"
+            ? " apartado"
+            : isBuyerSelected
+            ? " selected"
+            : "")
       );
+      rect.style.strokeWidth = Math.max(1.5, (item.estado === "vendido" ? 2.4 : 1.5) * unitsPerPx).toFixed(1) + "px";
       rect.style.pointerEvents = "none";
-      labelsGroup.appendChild(rect);
 
       const textEl = document.createElementNS(SVG_NS, "text");
       textEl.setAttribute("x", center.x.toFixed(1));
       textEl.setAttribute("y", center.y.toFixed(1));
-      textEl.setAttribute("class", "svg-label-text");
+      textEl.setAttribute(
+        "class",
+        "svg-label-text" +
+          (item.estado === "vendido"
+            ? " vendido"
+            : item.estado === "apartado"
+            ? " apartado"
+            : isBuyerSelected
+            ? " selected"
+            : "")
+      );
       textEl.style.fontSize = fontSize + "px";
       textEl.textContent = labelText;
-      labelsGroup.appendChild(textEl);
+
+      if (item.estado === "vendido") {
+        const stampGroup = document.createElementNS(SVG_NS, "g");
+        stampGroup.setAttribute("class", "svg-stamp-vendido");
+        stampGroup.setAttribute(
+          "transform",
+          "rotate(-8 " + center.x.toFixed(1) + " " + center.y.toFixed(1) + ")"
+        );
+        stampGroup.appendChild(rect);
+        stampGroup.appendChild(textEl);
+        labelsGroup.appendChild(stampGroup);
+      } else {
+        labelsGroup.appendChild(rect);
+        labelsGroup.appendChild(textEl);
+      }
     });
 
     const draftBox =
@@ -527,10 +629,9 @@
       if (mode === "seller") {
         label.textContent = "Foto " + (idx + 1) + " (" + fotoItems.length + ")";
       } else {
-        const disp = fotoItems.filter((it) => it.estado === "disponible").length;
         const sel = fotoItems.filter((it) => state.selectedItemIds.has(it.id)).length;
         label.textContent =
-          "Foto " + (idx + 1) + " (" + disp + " disp.)" + (sel > 0 ? " · " + sel + " sel." : "");
+          "Foto " + (idx + 1) + (sel > 0 ? " · " + sel + " elegido" + (sel > 1 ? "s" : "") : "");
       }
       btn.appendChild(label);
 
@@ -559,6 +660,7 @@
     state.drawMode = false;
     updateDrawModeUI();
 
+    el("page-toldo").classList.add("hidden");
     el("view-home").classList.add("hidden");
     el("view-seller").classList.remove("hidden");
     el("view-buyer").classList.add("hidden");
@@ -1010,9 +1112,11 @@
     state.buyerData = null;
     state.selectedItemIds.clear();
 
+    el("page-toldo").classList.remove("hidden");
     el("view-home").classList.add("hidden");
     el("view-seller").classList.add("hidden");
     el("view-buyer").classList.remove("hidden");
+    el("buyer-items-accordion").open = false;
 
     await refreshBuyerData();
     if (seq !== state.routeSeq) return;
@@ -1081,6 +1185,12 @@
     if (img.getAttribute("src") !== activeFoto.imagen_url) {
       img.src = activeFoto.imagen_url;
     }
+    if (activeFoto.imagen_width && activeFoto.imagen_height) {
+      el("buyer-stage").style.setProperty(
+        "--photo-ar",
+        (activeFoto.imagen_width / activeFoto.imagen_height).toFixed(4)
+      );
+    }
 
     renderSvgPolygons(
       el("buyer-svg"),
@@ -1092,6 +1202,10 @@
 
     const disponibles = data.items.filter((i) => i.estado === "disponible").length;
     el("buyer-items-summary").textContent = disponibles + " de " + data.items.length + " disponibles";
+    el("buyer-accordion-title").textContent =
+      activeItems.length === 1
+        ? "Ver 1 artículo"
+        : "Ver los " + activeItems.length + " artículos";
 
     const resetBuyerBtn = el("reset-example-buyer-btn");
     if (Boolean(data.es_ejemplo) && data.items.some((i) => i.estado === "vendido")) {
@@ -1124,9 +1238,11 @@
       stateSpan.textContent =
         item.estado === "disponible"
           ? isSelected
-            ? "Seleccionado"
-            : "Disponible"
-          : item.estado.toUpperCase();
+            ? "✓ Elegido por ti"
+            : "● ¡Apártalo!"
+          : item.estado === "apartado"
+          ? "◐ Apartado"
+          : "✕ Ya se lo llevaron";
 
       btn.appendChild(nameSpan);
       btn.appendChild(priceSpan);
@@ -1160,13 +1276,16 @@
     const totalCentavos = selectedItems.reduce((acc, it) => acc + it.precio_centavos, 0);
 
     el("cart-count-text").textContent =
-      selectedItems.length === 1 ? "1 artículo" : selectedItems.length + " artículos";
+      selectedItems.length === 1
+        ? "Tu artículo: " + selectedItems[0].nombre
+        : "Tus artículos (" + selectedItems.length + "): " + selectedItems.map((i) => i.nombre).join(", ");
     el("cart-visual-total").textContent = formatMXN(totalCentavos);
-
-    if (state.demoMode) {
-      el("cart-demo-note").classList.remove("hidden");
-    } else {
-      el("cart-demo-note").classList.add("hidden");
+    el("cart-demo-note").classList.add("hidden");
+    if (!state.cobroSubmitting) {
+      el("pay-qr-btn").textContent = state.demoMode
+        ? "Pagar $0.01 con CoDi QR (demo)"
+        : "Pagar $" + (totalCentavos / 100).toFixed(2) + " con CoDi QR";
+      el("pay-push-open-btn").textContent = "Push (a tu celular)";
     }
     bar.classList.remove("hidden");
   }
@@ -1236,8 +1355,10 @@
       payQrBtn.disabled = false;
       payPushBtn.disabled = false;
       pushSubmitBtn.disabled = false;
-      payQrBtn.textContent = "Pagar con CoDi QR";
-      payPushBtn.textContent = "CoDi Push (Celular)";
+      payQrBtn.textContent = state.demoMode
+        ? "Pagar $0.01 con CoDi QR (demo)"
+        : "Pagar con CoDi QR";
+      payPushBtn.textContent = "Push (a tu celular)";
       pushSubmitBtn.textContent = "Enviar mensaje de cobro CoDi";
     }
   }
@@ -1298,6 +1419,15 @@
       cobro.metodo === "qr" ? "Pagar con CoDi QR" : "Pagar con CoDi Push";
     el("cobro-ref-label").textContent = "Ref #" + cobro.num_ref;
 
+    const puestoNameEl = el("cobro-puesto-name");
+    if (state.puestoData && state.puestoData.nombre) {
+      puestoNameEl.textContent = state.puestoData.nombre;
+      puestoNameEl.classList.remove("hidden");
+    } else {
+      puestoNameEl.textContent = "";
+      puestoNameEl.classList.add("hidden");
+    }
+
     const banner = el("cobro-status-banner");
     if (cobro.estado === "pagado") {
       banner.textContent = "Pago confirmado en Banxico · Artículos marcados VENDIDO";
@@ -1316,14 +1446,16 @@
     const amountsEl = el("cobro-amounts");
     clearChildren(amountsEl);
     const visualLine = document.createElement("div");
-    visualLine.textContent = "Total del puesto: " + formatMXN(cobro.monto_visual_centavos);
+    const isSingleItem = Array.isArray(cobro.items) && cobro.items.length === 1;
+    visualLine.textContent =
+      (isSingleItem ? "Tu artículo: " : "Total artículos: ") + formatMXN(cobro.monto_visual_centavos);
     amountsEl.appendChild(visualLine);
 
     if (cobro.monto_cobrado_centavos !== cobro.monto_visual_centavos) {
       const demoLine = document.createElement("div");
       demoLine.className = "small";
       demoLine.textContent =
-        "Monto real CoDi (Modo Demo): " + formatMXN(cobro.monto_cobrado_centavos);
+        "Cargo real en CoDi: " + formatMXN(cobro.monto_cobrado_centavos);
       amountsEl.appendChild(demoLine);
     }
 
@@ -1410,6 +1542,21 @@
       navigateTo("/");
     });
 
+    el("hero-try-examples-btn").addEventListener("click", () => {
+      const target = el("ejemplos-section");
+      if (target) target.scrollIntoView({ behavior: "auto", block: "start" });
+    });
+
+    el("hero-create-btn").addEventListener("click", () => {
+      const target = el("crear-puesto-section");
+      if (target) target.scrollIntoView({ behavior: "auto", block: "start" });
+    });
+
+    el("puesto-foto-input").addEventListener("change", (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      updateFotoDropzonePreview(file || null);
+    });
+
     el("create-puesto-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fileInput = el("puesto-foto-input");
@@ -1433,6 +1580,7 @@
         const created = await apiFetch("/api/puestos", { method: "POST", body: fd });
         saveMyPuesto(created.id, created.nombre, created.edit_token);
         fileInput.value = "";
+        updateFotoDropzonePreview(null);
         navigateTo("/v/" + encodeURIComponent(created.id) + "?token=" + encodeURIComponent(created.edit_token));
         const detectedCount = (created.items || []).length;
         if (detectedCount >= 3) {

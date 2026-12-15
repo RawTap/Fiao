@@ -2,8 +2,11 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Fiao · Tu puesto de bazar en 1 foto con CoDi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -13,59 +16,168 @@
         <span class="brand-badge">F</span>
         <span>Fiao</span>
       </a>
-      <span id="demo-pill" class="demo-pill hidden">Modo Demo · Cobra $0.01 MXN reales</span>
+      <span id="demo-pill" class="demo-pill hidden">Modo Demo</span>
     </div>
   </header>
+  <div id="page-toldo" class="buyer-toldo hidden" aria-hidden="true">
+    <div class="buyer-toldo-stripes"></div>
+    <div class="buyer-toldo-scallop"></div>
+  </div>
 
   <main class="container">
     <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <!-- VISTA INICIO -->
     <section id="view-home" class="view hidden">
-      <section class="hero card">
-        <h1>Tu mesa de bazar lista para cobrar con CoDi en 1 foto</h1>
-        <p class="muted">
-          Toma una foto de tu mesa: nuestra IA segmenta los artículos automáticamente, puedes agregar o ajustar objetos con un recuadro rápido de 4 vértices y cobrar por CoDi QR o Push. Cada artículo pasa a <strong>VENDIDO</strong> solo cuando llega la confirmación bancaria.
-        </p>
+      <section class="home-hero">
+        <div class="home-hero-copy">
+          <h1>Tu mesa de bazar, lista para cobrar con CoDi</h1>
+          <p class="hero-subtitle">
+            Una foto, tus precios y un QR. Cada artículo se marca <strong>VENDIDO</strong> solo cuando el banco confirma el pago.
+          </p>
+          <div class="hero-actions">
+            <button id="hero-try-examples-btn" type="button" class="btn btn-primary hero-cta">
+              Probar un puesto de ejemplo
+            </button>
+            <button id="hero-create-btn" type="button" class="btn btn-outline-cafe hero-cta">
+              Crear mi puesto
+            </button>
+          </div>
+        </div>
 
-        <form id="create-puesto-form" class="upload-form">
-          <div class="field">
-            <label for="puesto-nombre-input">Nombre del puesto</label>
-            <input id="puesto-nombre-input" type="text" maxlength="80" placeholder="Ej. Bazar Facultad de Ciencias" autocomplete="off">
+        <div class="home-hero-preview">
+          <div class="hero-preview-frame">
+            <img src="/uploads/taller-ceramica.jpg" alt="Ejemplo de puesto con tazas de cerámica detectadas y un sello VENDIDO" width="1200" height="800" draggable="false">
+            <svg class="photo-svg hero-preview-svg" viewBox="0 0 1200 800" aria-hidden="true">
+              <g class="svg-polygons-layer">
+                <polygon class="poly-disponible" points="84.4,425.3 84.4,504.0 129.4,528.3 198.7,530.2 191.3,524.6 240.0,509.6 283.1,466.5 283.1,449.7 243.7,434.6 230.6,404.7 208.1,391.6 131.3,393.4 95.6,408.4"></polygon>
+                <polygon class="poly-vendido" points="300.0,387.8 296.3,470.2 328.1,489.0 421.9,479.6 481.9,436.6 478.1,410.3 438.7,404.7 420.0,371.0 339.4,367.2"></polygon>
+                <polygon class="poly-disponible" points="478.1,455.3 506.3,466.5 571.9,466.5 609.4,453.4 654.4,412.2 656.3,387.8 641.3,372.8 613.1,376.6 605.6,357.8 581.3,344.7 500.6,346.6 480.0,363.4"></polygon>
+                <polygon class="poly-disponible" points="654.4,348.5 654.4,385.9 665.6,385.9 675.0,401.0 667.6,419.7 699.4,434.6 766.9,429.0 830.6,384.1 830.6,369.1 817.6,357.8 789.4,357.8 778.1,337.2 755.6,324.2 682.4,324.2"></polygon>
+                <polygon class="poly-disponible" points="817.6,314.7 811.9,367.2 819.4,365.4 855.0,404.7 922.6,404.7 982.4,359.7 980.6,341.0 941.3,333.5 930.0,311.0 907.4,301.6 838.1,301.6"></polygon>
+                <polygon class="poly-disponible" points="967.6,333.5 980.6,359.7 1006.9,382.2 1089.4,376.6 1136.3,339.1 1128.7,318.5 1098.7,312.9 1070.6,282.9 978.7,288.6"></polygon>
+              </g>
+              <g class="svg-labels-layer">
+                <rect class="svg-label-bg" x="117.0" y="433.6" width="110" height="54" rx="14"></rect>
+                <text class="svg-label-text" x="172.0" y="460.6">$220</text>
+                <g class="svg-stamp-vendido" transform="rotate(-8 377.3 428.4)">
+                  <rect class="svg-label-bg vendido" x="282.3" y="401.4" width="190" height="54" rx="14"></rect>
+                  <text class="svg-label-text vendido" x="377.3" y="428.4">VENDIDO</text>
+                </g>
+                <rect class="svg-label-bg" x="501.5" y="379.1" width="110" height="54" rx="14"></rect>
+                <text class="svg-label-text" x="556.5" y="406.1">$240</text>
+                <rect class="svg-label-bg" x="678.5" y="350.8" width="110" height="54" rx="14"></rect>
+                <text class="svg-label-text" x="733.5" y="377.8">$250</text>
+                <rect class="svg-label-bg" x="834.5" y="325.5" width="110" height="54" rx="14"></rect>
+                <text class="svg-label-text" x="889.5" y="352.5">$260</text>
+                <rect class="svg-label-bg" x="989.4" y="305.8" width="110" height="54" rx="14"></rect>
+                <text class="svg-label-text" x="1044.4" y="332.8">$260</text>
+              </g>
+            </svg>
           </div>
-          <div class="field">
-            <label for="puesto-foto-input">Foto de tu mesa (máx. 10 MB)</label>
-            <input id="puesto-foto-input" type="file" accept="image/*" capture="environment" required>
-          </div>
-          <details class="photo-tips" open>
-            <summary>Cómo tomar la foto para que la IA detecte todo</summary>
-            <ul>
-              <li><strong>Separa un poco cada artículo</strong>; si se enciman o están amontonados, la IA los junta o los omite.</li>
-              <li><strong>Toma la foto desde arriba</strong> o de frente, con la mesa completa en el cuadro.</li>
-              <li><strong>Buena luz y fondo liso</strong> (mantel o mesa); evita contraluz y fondos con mucho estampado.</li>
-              <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, agrega otra foto dentro del mismo puesto (un solo QR y carrito).</li>
-            </ul>
-            <p class="muted small">
-              La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con "Dibujar caja" en 2 segundos.
-            </p>
-          </details>
-          <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
-            Crear puesto en 1 foto
-          </button>
-        </form>
+        </div>
       </section>
 
-      <section class="section-block">
+      <section class="steps-section" aria-label="Cómo funciona">
+        <div class="step-card">
+          <span class="step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+              <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+          </span>
+          <div class="step-copy">
+            <strong>1 Toma la foto</strong>
+            <span>Sube tu mesa y la IA detecta los artículos.</span>
+          </div>
+        </div>
+        <div class="step-card">
+          <span class="step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+              <line x1="7" y1="7" x2="7.01" y2="7"></line>
+            </svg>
+          </span>
+          <div class="step-copy">
+            <strong>2 Ponle precio</strong>
+            <span>Ajusta nombres y precios o dibuja cajas rápidas.</span>
+          </div>
+        </div>
+        <div class="step-card">
+          <span class="step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7"></rect>
+              <rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="3" y="14" width="7" height="7"></rect>
+              <path d="M14 14h3v3h-3zM17 17h4v4h-4zM20 14h1v1h-1z"></path>
+            </svg>
+          </span>
+          <div class="step-copy">
+            <strong>3 Cobra con CoDi</strong>
+            <span>Tu cliente paga directo y se marca VENDIDO.</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="ejemplos-section" class="section-block">
         <div class="section-head">
-          <h2>Puestos de ejemplo listos para probar</h2>
+          <h2>Puestos de ejemplo</h2>
           <div class="section-head-meta">
-            <span class="muted small">Sin tomar fotos</span>
             <button id="reset-examples-home-btn" type="button" class="btn-link-subtle hidden">
               Restaurar puestos de ejemplo
             </button>
           </div>
         </div>
-        <div id="example-puestos-list" class="cards-grid"></div>
+        <div id="example-puestos-list" class="cards-grid examples-grid"></div>
+      </section>
+
+      <section id="crear-puesto-section" class="section-block">
+        <div class="card create-card">
+          <h2>Crea tu puesto</h2>
+          <form id="create-puesto-form" class="upload-form">
+            <div class="field">
+              <label for="puesto-nombre-input">Nombre del puesto</label>
+              <input id="puesto-nombre-input" type="text" maxlength="80" placeholder="Ej. Bazar Facultad de Ciencias" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="puesto-foto-input">Foto de tu mesa (máx. 10 MB)</label>
+              <label id="puesto-foto-dropzone" class="file-dropzone" for="puesto-foto-input">
+                <input id="puesto-foto-input" class="file-input-overlay" type="file" accept="image/*" capture="environment" required>
+                <span id="puesto-foto-placeholder" class="file-dropzone-content">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <span class="file-dropzone-title">Toma o sube la foto de tu mesa</span>
+                  <span class="file-dropzone-sub">JPG, PNG o foto directa · máx. 10 MB</span>
+                </span>
+                <span id="puesto-foto-preview" class="file-preview hidden">
+                  <img id="puesto-foto-preview-img" class="file-preview-thumb" alt="Vista previa de tu mesa">
+                  <span class="file-preview-meta">
+                    <strong id="puesto-foto-filename" class="file-preview-name"></strong>
+                    <span class="file-preview-change">Toca para cambiar la foto</span>
+                  </span>
+                </span>
+              </label>
+            </div>
+            <details class="photo-tips">
+              <summary>¿Cómo tomo una buena foto?</summary>
+              <ul>
+                <li><strong>Separa un poco cada artículo</strong>; si se enciman o están amontonados, la IA los junta o los omite.</li>
+                <li><strong>Toma la foto desde arriba</strong> o de frente, con la mesa completa en el cuadro.</li>
+                <li><strong>Buena luz y fondo liso</strong> (mantel o mesa); evita contraluz y fondos con mucho estampado.</li>
+                <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, agrega otra foto dentro del mismo puesto (un solo QR y carrito).</li>
+              </ul>
+              <p class="muted small">
+                La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con "Dibujar caja" en 2 segundos.
+              </p>
+            </details>
+            <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
+              Crear puesto en 1 foto
+            </button>
+          </form>
+        </div>
       </section>
 
       <section id="my-puestos-block" class="section-block hidden">
@@ -75,6 +187,10 @@
         </div>
         <div id="my-puestos-list" class="cards-grid"></div>
       </section>
+
+      <footer class="home-footer">
+        <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi</p>
+      </footer>
     </section>
 
     <!-- VISTA VENDEDOR / EDITOR -->
@@ -149,52 +265,54 @@
 
     <!-- VISTA COMPRADOR -->
     <section id="view-buyer" class="view hidden">
-      <div class="view-header">
-        <div>
-          <a href="/" class="back-link" id="buyer-back-home">&larr; Inicio</a>
-          <h1 id="buyer-puesto-title">Puesto</h1>
-        </div>
+      <div class="buyer-header">
+        <a href="/" class="back-link" id="buyer-back-home">&larr; Inicio</a>
+        <h1 id="buyer-puesto-title">Puesto</h1>
         <div class="legend">
-          <span class="legend-chip legend-disp">Disponible</span>
-          <span class="legend-chip legend-apar">Apartado</span>
-          <span class="legend-chip legend-vend">Vendido</span>
+          <span class="legend-chip legend-disp"><span aria-hidden="true">&#9679;</span> Disponible</span>
+          <span class="legend-chip legend-apar"><span aria-hidden="true">&#9680;</span> Apartado</span>
+          <span class="legend-chip legend-vend"><span aria-hidden="true">&#10005;</span> Vendido</span>
         </div>
       </div>
 
-      <div class="photo-stage-wrap card">
-        <div id="buyer-fotos-bar" class="fotos-tabs hidden"></div>
-        <div id="buyer-stage" class="photo-stage">
+      <div class="photo-stage-wrap buyer-photo-hero">
+        <div id="buyer-fotos-bar" class="fotos-tabs buyer-fotos-tabs hidden"></div>
+        <div id="buyer-stage" class="photo-stage buyer-photo-stage">
           <img id="buyer-img" alt="Foto interactiva del puesto" draggable="false">
           <svg id="buyer-svg" class="photo-svg" preserveAspectRatio="none"></svg>
         </div>
+        <p class="buyer-photo-hint">Toca un artículo sobre la foto para apartarlo</p>
       </div>
 
-      <section class="card">
-        <div class="section-head">
-          <h2>Toca un artículo para apartarlo</h2>
-          <div class="section-head-meta">
-            <span id="buyer-items-summary" class="muted small"></span>
-            <button id="reset-example-buyer-btn" type="button" class="btn-link-subtle hidden">
-              Restaurar puesto de ejemplo
-            </button>
-          </div>
+      <div class="buyer-catalog-section">
+        <div class="buyer-catalog-meta">
+          <span id="buyer-items-summary" class="buyer-count-only"></span>
+          <button id="reset-example-buyer-btn" type="button" class="btn-link-subtle hidden">
+            Restaurar puesto de ejemplo
+          </button>
         </div>
-        <div id="buyer-chips-list" class="chips-grid"></div>
-      </section>
+        <details id="buyer-items-accordion" class="card buyer-accordion">
+          <summary class="buyer-accordion-summary">
+            <span id="buyer-accordion-title">Ver los artículos</span>
+            <span class="buyer-accordion-chevron" aria-hidden="true"></span>
+          </summary>
+          <div id="buyer-chips-list" class="chips-grid buyer-accordion-body"></div>
+        </details>
+      </div>
 
       <div id="buyer-cart-bar" class="cart-bar hidden">
-        <div class="cart-summary">
-          <div>
-            <strong id="cart-count-text">0 artículos</strong>
-            <span id="cart-visual-total" class="cart-total"></span>
+        <div class="cart-bar-inner">
+          <div class="cart-summary">
+            <div class="cart-line-main">
+              <strong id="cart-count-text">Tu artículo:</strong>
+              <span id="cart-visual-total" class="cart-total"></span>
+            </div>
+            <div id="cart-demo-note" class="cart-demo-note hidden"></div>
           </div>
-          <div id="cart-demo-note" class="cart-demo-note hidden">
-            Modo Demo: se cobrará $0.01 MXN reales en CoDi
+          <div class="cart-actions">
+            <button id="pay-qr-btn" type="button" class="btn btn-primary cart-btn-qr">Pagar $0.01 con CoDi QR (demo)</button>
+            <button id="pay-push-open-btn" type="button" class="btn btn-outline cart-btn-push">Push (a tu celular)</button>
           </div>
-        </div>
-        <div class="cart-actions">
-          <button id="pay-qr-btn" type="button" class="btn btn-primary">Pagar con CoDi QR</button>
-          <button id="pay-push-open-btn" type="button" class="btn btn-secondary">CoDi Push (Celular)</button>
         </div>
       </div>
     </section>
@@ -257,6 +375,8 @@
           <span id="cobro-ref-label"></span>
           <span id="cobro-countdown-label"></span>
         </div>
+        <div id="cobro-puesto-name" class="cobro-puesto-name hidden"></div>
+        <p class="cobro-trust">Pagas directo al vendedor, sin comisión</p>
         <div id="cobro-amounts" class="cobro-amounts"></div>
 
         <div id="cobro-qr-container" class="qr-box hidden">

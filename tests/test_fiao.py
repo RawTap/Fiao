@@ -85,7 +85,7 @@ def test_health_and_seeded_puestos(tmp_path: Path) -> None:
         assert r_list.status_code == 200
         puestos = r_list.json()["puestos"]
         ids = {p["id"] for p in puestos}
-        assert ids == {"bazar-osos", "llaveros-geek"}
+        assert ids == {"taller-ceramica", "vivero-suculentas", "barra-mezcal"}
 
         details_by_id: dict[str, dict] = {}
         for p in puestos:
@@ -102,21 +102,21 @@ def test_health_and_seeded_puestos(tmp_path: Path) -> None:
                 assert len(it["polygon"]) >= 3
             details_by_id[p["id"]] = detail
 
-        osos_items = details_by_id["bazar-osos"]["items"]
-        assert len(osos_items) == 7
-        assert all(len(it["polygon"]) >= 8 for it in osos_items)
+        ceramica_items = details_by_id["taller-ceramica"]["items"]
+        assert len(ceramica_items) == 6
+        assert all(len(it["polygon"]) >= 8 for it in ceramica_items)
 
-        llav_items = details_by_id["llaveros-geek"]["items"]
-        assert len(llav_items) == 8
-        by_name = {it["nombre"]: it for it in llav_items}
-        assert len(by_name["Monedero Labubu morado"]["polygon"]) == 4
-        ai_llav = [it for name, it in by_name.items() if name != "Monedero Labubu morado"]
-        assert len(ai_llav) == 7
-        assert all(len(it["polygon"]) >= 8 for it in ai_llav)
+        suculentas_items = details_by_id["vivero-suculentas"]["items"]
+        assert len(suculentas_items) == 4
+        assert all(len(it["polygon"]) >= 8 for it in suculentas_items)
+
+        mezcal_items = details_by_id["barra-mezcal"]["items"]
+        assert len(mezcal_items) == 6
+        assert all(len(it["polygon"]) >= 8 for it in mezcal_items)
 
         assert client.get("/").status_code == 200
-        assert client.get("/p/bazar-osos").status_code == 200
-        assert client.get("/v/bazar-osos").status_code == 200
+        assert client.get("/p/taller-ceramica").status_code == 200
+        assert client.get("/v/taller-ceramica").status_code == 200
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/static/styles.css").status_code == 200
 
@@ -213,12 +213,12 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro = r_cobro.json()
@@ -242,7 +242,7 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
         # Concurrent second buyer must get HTTP 409
         r_conflict = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item1["id"]], "metodo": "qr"},
         )
         assert r_conflict.status_code == 409
 
@@ -319,8 +319,8 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
 
         # Verify alerts in seller dashboard using edit_token directly from DB
         with open_db(settings.db_path) as conn:
-            token = conn.execute("SELECT edit_token FROM puestos WHERE id='bazar-osos';").fetchone()[0]
-        ventas_resp = client.get("/api/puestos/bazar-osos/ventas", headers={"X-Edit-Token": token})
+            token = conn.execute("SELECT edit_token FROM puestos WHERE id='taller-ceramica';").fetchone()[0]
+        ventas_resp = client.get("/api/puestos/taller-ceramica/ventas", headers={"X-Edit-Token": token})
         assert ventas_resp.status_code == 200
         ventas_data = ventas_resp.json()
         assert ventas_data["resumen"]["ventas_confirmadas"] == 1
@@ -342,17 +342,17 @@ def test_tx2_rollback_on_pey_failure(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/llaveros-geek").json()
+        puesto = client.get("/api/puestos/vivero-suculentas").json()
         item = puesto["items"][0]
 
         r_fail = client.post(
             "/api/cobros",
-            json={"puesto_id": "llaveros-geek", "item_ids": [item["id"]], "metodo": "qr"},
+            json={"puesto_id": "vivero-suculentas", "item_ids": [item["id"]], "metodo": "qr"},
         )
         assert r_fail.status_code == 502
 
         # Item must be released back to disponible
-        puesto_after = client.get("/api/puestos/llaveros-geek").json()
+        puesto_after = client.get("/api/puestos/vivero-suculentas").json()
         item_after = next(i for i in puesto_after["items"] if i["id"] == item["id"])
         assert item_after["estado"] == "disponible"
 
@@ -382,13 +382,13 @@ def test_push_privacy_no_phone_or_clabe_in_sqlite_or_logs(tmp_path: Path, caplog
 
     with caplog.at_level(logging.DEBUG):
         with TestClient(app) as client:
-            puesto = client.get("/api/puestos/llaveros-geek").json()
+            puesto = client.get("/api/puestos/vivero-suculentas").json()
             item = puesto["items"][0]
 
             r_push = client.post(
                 "/api/cobros",
                 json={
-                    "puesto_id": "llaveros-geek",
+                    "puesto_id": "vivero-suculentas",
                     "item_ids": [item["id"]],
                     "metodo": "pn",
                     "telefono": secret_phone,
@@ -469,12 +469,12 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item1["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro_id = r_cobro.json()["id"]
@@ -493,7 +493,7 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
         # Now test late conflict on an expired cobro
         r_cobro2 = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item2["id"]], "metodo": "qr"},
         )
         assert r_cobro2.status_code == 201
         cobro2 = r_cobro2.json()
@@ -515,7 +515,7 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
         }
         raw_late, hdr_late = _sign_webhook(late_wh, msg_id="msg_late_001")
         # Release expired hold first via GET puesto, then late webhook arrives
-        assert client.get("/api/puestos/bazar-osos").status_code == 200
+        assert client.get("/api/puestos/taller-ceramica").status_code == 200
         r_late = client.post("/webhooks/pey", content=raw_late, headers=hdr_late)
         assert r_late.status_code == 200
         assert r_late.json()["resultado"] == "tardio_conflicto"
@@ -541,11 +541,11 @@ def test_placeholder_credentials_detected_and_concept_sanitized(tmp_path: Path) 
         assert h["pey_configured"] is False
         assert h["webhook_configured"] is False
 
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item = puesto["items"][0]
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 503
         assert "PEY_API_KEY real" in r_cobro.json()["detail"]
@@ -596,12 +596,12 @@ def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro_id = r_cobro.json()["id"]
@@ -616,7 +616,7 @@ def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
                 )
                 conn.execute("UPDATE items SET apartado_hasta = ? WHERE apartado_cobro_id = ?;", (past, cobro_id))
 
-        puesto_after = client.get("/api/puestos/bazar-osos").json()
+        puesto_after = client.get("/api/puestos/taller-ceramica").json()
         states = {i["id"]: i["estado"] for i in puesto_after["items"]}
         assert states[item1["id"]] == "vendido"
         assert states[item2["id"]] == "vendido"
@@ -800,12 +800,12 @@ def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        # 1. Buy all items of llaveros-geek so every item becomes vendido
-        mesa = client.get("/api/puestos/llaveros-geek").json()
+        # 1. Buy all items of vivero-suculentas so every item becomes vendido
+        mesa = client.get("/api/puestos/vivero-suculentas").json()
         all_ids = [it["id"] for it in mesa["items"]]
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "llaveros-geek", "item_ids": all_ids, "metodo": "qr"},
+            json={"puesto_id": "vivero-suculentas", "item_ids": all_ids, "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro1 = r_cobro.json()
@@ -823,10 +823,10 @@ def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
         assert client.post("/webhooks/pey", content=raw1, headers=hdr1).status_code == 200
 
         # Within 30s grace window, items stay vendido so the buyer sees VENDIDO
-        mesa_after = client.get("/api/puestos/llaveros-geek").json()
+        mesa_after = client.get("/api/puestos/vivero-suculentas").json()
         assert all(it["estado"] == "vendido" for it in mesa_after["items"])
         list_now = client.get("/api/puestos").json()["puestos"]
-        mesa_summary_now = next(p for p in list_now if p["id"] == "llaveros-geek")
+        mesa_summary_now = next(p for p in list_now if p["id"] == "vivero-suculentas")
         assert mesa_summary_now["vendidos"] == len(all_ids)
 
         # Backdate pagos_webhook.created_at by 35s -> auto-resets to disponible on next query
@@ -838,7 +838,7 @@ def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
                 )
 
         list_after_grace = client.get("/api/puestos").json()["puestos"]
-        mesa_summary_restored = next(p for p in list_after_grace if p["id"] == "llaveros-geek")
+        mesa_summary_restored = next(p for p in list_after_grace if p["id"] == "vivero-suculentas")
         assert mesa_summary_restored["disponibles"] == len(all_ids)
         assert mesa_summary_restored["vendidos"] == 0
 
@@ -850,12 +850,12 @@ def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
             ).fetchone()
             assert row is not None and row["resultado"] == "aplicado"
 
-        # 2. Partial sale on bazar-osos + manual discreet reset button
-        bazar = client.get("/api/puestos/bazar-osos").json()
+        # 2. Partial sale on taller-ceramica + manual discreet reset button
+        bazar = client.get("/api/puestos/taller-ceramica").json()
         first_id = bazar["items"][0]["id"]
         r_cobro2 = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [first_id], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [first_id], "metodo": "qr"},
         )
         assert r_cobro2.status_code == 201
         cobro2 = r_cobro2.json()
@@ -872,10 +872,10 @@ def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
         raw2, hdr2 = _sign_webhook(wh2, msg_id="msg_reset_partial_2")
         assert client.post("/webhooks/pey", content=raw2, headers=hdr2).status_code == 200
 
-        r_reset = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        r_reset = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "taller-ceramica"})
         assert r_reset.status_code == 200
         assert r_reset.json()["restored_items"] == 1
-        bazar_restored = client.get("/api/puestos/bazar-osos").json()
+        bazar_restored = client.get("/api/puestos/taller-ceramica").json()
         assert all(it["estado"] == "disponible" for it in bazar_restored["items"])
 
         # Non-example puesto cannot be reset via /api/puestos/ejemplos/reset -> 404
@@ -938,7 +938,7 @@ def test_legacy_example_puestos_retired_without_fk_violation(tmp_path: Path) -> 
     app = create_app(settings=settings)
     with TestClient(app) as client:
         puestos = client.get("/api/puestos").json()["puestos"]
-        assert {p["id"] for p in puestos} == {"bazar-osos", "llaveros-geek"}
+        assert {p["id"] for p in puestos} == {"taller-ceramica", "vivero-suculentas", "barra-mezcal"}
 
     with open_db(settings.db_path) as conn:
         legacy = conn.execute(
@@ -1143,11 +1143,11 @@ def test_webhook_iso8601_and_ms_date_paid_parsing(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item_id = puesto["items"][0]["id"]
         cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item_id], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item_id], "metodo": "qr"},
         ).json()
 
         wh = {
@@ -1209,11 +1209,11 @@ def test_example_reset_reconciles_qr_and_preserves_active_hold(tmp_path: Path) -
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-osos").json()
+        puesto = client.get("/api/puestos/taller-ceramica").json()
         item_id = puesto["items"][0]["id"]
         cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-osos", "item_ids": [item_id], "metodo": "qr"},
+            json={"puesto_id": "taller-ceramica", "item_ids": [item_id], "metodo": "qr"},
         ).json()
 
         # Backdate created_at by 120s (still well inside 600s expira_en)
@@ -1225,12 +1225,12 @@ def test_example_reset_reconciles_qr_and_preserves_active_hold(tmp_path: Path) -
                 )
 
         # Manual reset while cobro is still active & unpaid must NOT expire the other judge's hold
-        r_reset1 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        r_reset1 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "taller-ceramica"})
         assert r_reset1.status_code == 200
         assert r_reset1.json()["restored_items"] == 0
         assert client.get(f"/api/cobros/{cobro['id']}").json()["estado"] == "pendiente"
         item_state = next(
-            it["estado"] for it in client.get("/api/puestos/bazar-osos").json()["items"] if it["id"] == item_id
+            it["estado"] for it in client.get("/api/puestos/taller-ceramica").json()["items"] if it["id"] == item_id
         )
         assert item_state == "apartado"
 
@@ -1239,13 +1239,13 @@ def test_example_reset_reconciles_qr_and_preserves_active_hold(tmp_path: Path) -
         with open_db(settings.db_path) as conn:
             with immediate_tx(conn):
                 conn.execute("UPDATE cobros SET last_reconcile_at = 0 WHERE id = ?;", (cobro["id"],))
-        r_reset2 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        r_reset2 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "taller-ceramica"})
         assert r_reset2.status_code == 200
         assert r_reset2.json()["restored_items"] == 1
 
         assert client.get(f"/api/cobros/{cobro['id']}").json()["estado"] == "pagado"
         item_state_after = next(
-            it["estado"] for it in client.get("/api/puestos/bazar-osos").json()["items"] if it["id"] == item_id
+            it["estado"] for it in client.get("/api/puestos/taller-ceramica").json()["items"] if it["id"] == item_id
         )
         assert item_state_after == "disponible"
 
