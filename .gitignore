@@ -12,3 +12,6 @@ data/
 models/*.onnx
 !models/.gitkeep
 !models/yolo-seg.onnx
+/qr_test.png
+/Pasted image*.png
+/media-*.jpg

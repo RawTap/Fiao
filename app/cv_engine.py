@@ -14,6 +14,8 @@ from PIL import Image
 logger = logging.getLogger("fiao.cv")
 
 MIN_BOX_SPAN = 0.015
+# Standard COCO-80 background furniture surfaces (couch, bed, dining table)
+SURFACE_COCO_CLASSES = (57, 59, 60)
 
 
 class InvalidBoxError(ValueError):
@@ -191,6 +193,10 @@ class CVEngine:
         class_scores = preds[:, 4 : 4 + num_classes]
         mask_coeffs = preds[:, 4 + num_classes :]
 
+        if num_classes == 80:
+            class_scores = class_scores.copy()
+            class_scores[:, SURFACE_COCO_CLASSES] = 0.0
+
         # Class-agnostic score: max probability across any class
         scores = np.max(class_scores, axis=1)
         keep = scores >= self.conf_threshold
@@ -289,7 +295,11 @@ class CVEngine:
                 )
             xs = [p[0] for p in poly]
             ys = [p[1] for p in poly]
-            if (max(xs) - min(xs)) < MIN_BOX_SPAN or (max(ys) - min(ys)) < MIN_BOX_SPAN:
+            span_w = max(xs) - min(xs)
+            span_h = max(ys) - min(ys)
+            if span_w < MIN_BOX_SPAN or span_h < MIN_BOX_SPAN:
+                continue
+            if (span_w * span_h) > self.max_area_ratio:
                 continue
 
             accepted_masks.append(unpadded)

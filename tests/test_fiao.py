@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw
 from standardwebhooks.webhooks import Webhook
 
 from app.config import BASE_DIR, Settings
-from app.db import immediate_tx, open_db
+from app.db import immediate_tx, init_db, open_db
 from app.main import create_app
 from app.pey_client import PeyClient, sanitize_concept
 
@@ -81,8 +81,9 @@ def test_health_and_seeded_puestos(tmp_path: Path) -> None:
         assert r_list.status_code == 200
         puestos = r_list.json()["puestos"]
         ids = {p["id"] for p in puestos}
-        assert {"bazar-diseno", "mesa-geek"} <= ids
+        assert ids == {"bazar-osos", "llaveros-geek"}
 
+        details_by_id: dict[str, dict] = {}
         for p in puestos:
             assert "edit_token" not in p
             r_img = client.get(p["imagen_url"])
@@ -93,13 +94,25 @@ def test_health_and_seeded_puestos(tmp_path: Path) -> None:
             assert r_detail.status_code == 200
             detail = r_detail.json()
             assert "edit_token" not in detail
-            assert len(detail["items"]) >= 4
             for it in detail["items"]:
                 assert len(it["polygon"]) >= 3
+            details_by_id[p["id"]] = detail
+
+        osos_items = details_by_id["bazar-osos"]["items"]
+        assert len(osos_items) == 7
+        assert all(len(it["polygon"]) >= 8 for it in osos_items)
+
+        llav_items = details_by_id["llaveros-geek"]["items"]
+        assert len(llav_items) == 8
+        by_name = {it["nombre"]: it for it in llav_items}
+        assert len(by_name["Monedero Labubu morado"]["polygon"]) == 4
+        ai_llav = [it for name, it in by_name.items() if name != "Monedero Labubu morado"]
+        assert len(ai_llav) == 7
+        assert all(len(it["polygon"]) >= 8 for it in ai_llav)
 
         assert client.get("/").status_code == 200
-        assert client.get("/p/bazar-diseno").status_code == 200
-        assert client.get("/v/bazar-diseno").status_code == 200
+        assert client.get("/p/bazar-osos").status_code == 200
+        assert client.get("/v/bazar-osos").status_code == 200
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/static/styles.css").status_code == 200
 
@@ -196,12 +209,12 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-diseno").json()
+        puesto = client.get("/api/puestos/bazar-osos").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro = r_cobro.json()
@@ -225,7 +238,7 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
         # Concurrent second buyer must get HTTP 409
         r_conflict = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item1["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"]], "metodo": "qr"},
         )
         assert r_conflict.status_code == 409
 
@@ -302,8 +315,8 @@ def test_cobro_qr_flow_concurrency_and_webhooks(tmp_path: Path) -> None:
 
         # Verify alerts in seller dashboard using edit_token directly from DB
         with open_db(settings.db_path) as conn:
-            token = conn.execute("SELECT edit_token FROM puestos WHERE id='bazar-diseno';").fetchone()[0]
-        ventas_resp = client.get("/api/puestos/bazar-diseno/ventas", headers={"X-Edit-Token": token})
+            token = conn.execute("SELECT edit_token FROM puestos WHERE id='bazar-osos';").fetchone()[0]
+        ventas_resp = client.get("/api/puestos/bazar-osos/ventas", headers={"X-Edit-Token": token})
         assert ventas_resp.status_code == 200
         ventas_data = ventas_resp.json()
         assert ventas_data["resumen"]["ventas_confirmadas"] == 1
@@ -325,17 +338,17 @@ def test_tx2_rollback_on_pey_failure(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/mesa-geek").json()
+        puesto = client.get("/api/puestos/llaveros-geek").json()
         item = puesto["items"][0]
 
         r_fail = client.post(
             "/api/cobros",
-            json={"puesto_id": "mesa-geek", "item_ids": [item["id"]], "metodo": "qr"},
+            json={"puesto_id": "llaveros-geek", "item_ids": [item["id"]], "metodo": "qr"},
         )
         assert r_fail.status_code == 502
 
         # Item must be released back to disponible
-        puesto_after = client.get("/api/puestos/mesa-geek").json()
+        puesto_after = client.get("/api/puestos/llaveros-geek").json()
         item_after = next(i for i in puesto_after["items"] if i["id"] == item["id"])
         assert item_after["estado"] == "disponible"
 
@@ -365,13 +378,13 @@ def test_push_privacy_no_phone_or_clabe_in_sqlite_or_logs(tmp_path: Path, caplog
 
     with caplog.at_level(logging.DEBUG):
         with TestClient(app) as client:
-            puesto = client.get("/api/puestos/mesa-geek").json()
+            puesto = client.get("/api/puestos/llaveros-geek").json()
             item = puesto["items"][0]
 
             r_push = client.post(
                 "/api/cobros",
                 json={
-                    "puesto_id": "mesa-geek",
+                    "puesto_id": "llaveros-geek",
                     "item_ids": [item["id"]],
                     "metodo": "pn",
                     "telefono": secret_phone,
@@ -452,12 +465,12 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-diseno").json()
+        puesto = client.get("/api/puestos/bazar-osos").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item1["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro_id = r_cobro.json()["id"]
@@ -476,7 +489,7 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
         # Now test late conflict on an expired cobro
         r_cobro2 = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item2["id"]], "metodo": "qr"},
         )
         assert r_cobro2.status_code == 201
         cobro2 = r_cobro2.json()
@@ -498,7 +511,7 @@ def test_active_qr_reconciliation_and_late_conflict(tmp_path: Path) -> None:
         }
         raw_late, hdr_late = _sign_webhook(late_wh, msg_id="msg_late_001")
         # Release expired hold first via GET puesto, then late webhook arrives
-        assert client.get("/api/puestos/bazar-diseno").status_code == 200
+        assert client.get("/api/puestos/bazar-osos").status_code == 200
         r_late = client.post("/webhooks/pey", content=raw_late, headers=hdr_late)
         assert r_late.status_code == 200
         assert r_late.json()["resultado"] == "tardio_conflicto"
@@ -524,11 +537,11 @@ def test_placeholder_credentials_detected_and_concept_sanitized(tmp_path: Path) 
         assert h["pey_configured"] is False
         assert h["webhook_configured"] is False
 
-        puesto = client.get("/api/puestos/bazar-diseno").json()
+        puesto = client.get("/api/puestos/bazar-osos").json()
         item = puesto["items"][0]
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 503
         assert "PEY_API_KEY real" in r_cobro.json()["detail"]
@@ -579,12 +592,12 @@ def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
     app = create_app(settings=settings, pey_client=pey)
 
     with TestClient(app) as client:
-        puesto = client.get("/api/puestos/bazar-diseno").json()
+        puesto = client.get("/api/puestos/bazar-osos").json()
         item1, item2 = puesto["items"][0], puesto["items"][1]
 
         r_cobro = client.post(
             "/api/cobros",
-            json={"puesto_id": "bazar-diseno", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
+            json={"puesto_id": "bazar-osos", "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
         )
         assert r_cobro.status_code == 201
         cobro_id = r_cobro.json()["id"]
@@ -599,7 +612,7 @@ def test_puesto_poll_reconciles_qr_when_modal_closed(tmp_path: Path) -> None:
                 )
                 conn.execute("UPDATE items SET apartado_hasta = ? WHERE apartado_cobro_id = ?;", (past, cobro_id))
 
-        puesto_after = client.get("/api/puestos/bazar-diseno").json()
+        puesto_after = client.get("/api/puestos/bazar-osos").json()
         states = {i["id"]: i["estado"] for i in puesto_after["items"]}
         assert states[item1["id"]] == "vendido"
         assert states[item2["id"]] == "vendido"
@@ -761,3 +774,176 @@ def test_frontend_dom_ids_and_xss_invariants() -> None:
     missing_ids = referenced_ids - html_ids
     assert not missing_ids, f"JS references missing DOM IDs: {missing_ids}"
     assert "innerHTML" not in js_text
+
+
+def test_example_puestos_manual_and_soldout_auto_reset(tmp_path: Path) -> None:
+    qr_seq = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/codi/qr":
+            qr_seq["n"] += 1
+            return httpx.Response(201, json={"id": f"qr_ex_{qr_seq['n']}", "qrString": f"QR_EX_{qr_seq['n']}"})
+        if request.method == "GET" and request.url.path.startswith("/transaction/codi/qr/"):
+            return httpx.Response(200, json={"items": [], "nextToken": None})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    settings = _make_settings(tmp_path, demo_mode=True)
+    pey = PeyClient(
+        api_key="pey_test_dummy",
+        base_url="https://api.pey.mx",
+        transport=httpx.MockTransport(handler),
+    )
+    app = create_app(settings=settings, pey_client=pey)
+
+    with TestClient(app) as client:
+        # 1. Buy all items of llaveros-geek so every item becomes vendido
+        mesa = client.get("/api/puestos/llaveros-geek").json()
+        all_ids = [it["id"] for it in mesa["items"]]
+        r_cobro = client.post(
+            "/api/cobros",
+            json={"puesto_id": "llaveros-geek", "item_ids": all_ids, "metodo": "qr"},
+        )
+        assert r_cobro.status_code == 201
+        cobro1 = r_cobro.json()
+
+        wh1 = {
+            "type": "codi.qr.payment_received",
+            "transactionId": "TX_RESET_ALL_1",
+            "codiQrId": cobro1["pey_id"],
+            "amount": 0.01,
+            "numRef": cobro1["num_ref"],
+            "datePaid": int(time.time()),
+            "metadata": {"externalMetadata": {"cobro_id": str(cobro1["id"])}},
+        }
+        raw1, hdr1 = _sign_webhook(wh1, msg_id="msg_reset_all_1")
+        assert client.post("/webhooks/pey", content=raw1, headers=hdr1).status_code == 200
+
+        # Within 30s grace window, items stay vendido so the buyer sees VENDIDO
+        mesa_after = client.get("/api/puestos/llaveros-geek").json()
+        assert all(it["estado"] == "vendido" for it in mesa_after["items"])
+        list_now = client.get("/api/puestos").json()["puestos"]
+        mesa_summary_now = next(p for p in list_now if p["id"] == "llaveros-geek")
+        assert mesa_summary_now["vendidos"] == len(all_ids)
+
+        # Backdate pagos_webhook.created_at by 35s -> auto-resets to disponible on next query
+        with open_db(settings.db_path) as conn:
+            with immediate_tx(conn):
+                conn.execute(
+                    "UPDATE pagos_webhook SET created_at = created_at - 35 WHERE transaction_id = ?;",
+                    ("TX_RESET_ALL_1",),
+                )
+
+        list_after_grace = client.get("/api/puestos").json()["puestos"]
+        mesa_summary_restored = next(p for p in list_after_grace if p["id"] == "llaveros-geek")
+        assert mesa_summary_restored["disponibles"] == len(all_ids)
+        assert mesa_summary_restored["vendidos"] == 0
+
+        # Audit/idempotency row in pagos_webhook must still be preserved
+        with open_db(settings.db_path) as conn:
+            row = conn.execute(
+                "SELECT resultado FROM pagos_webhook WHERE transaction_id = ?;",
+                ("TX_RESET_ALL_1",),
+            ).fetchone()
+            assert row is not None and row["resultado"] == "aplicado"
+
+        # 2. Partial sale on bazar-osos + manual discreet reset button
+        bazar = client.get("/api/puestos/bazar-osos").json()
+        first_id = bazar["items"][0]["id"]
+        r_cobro2 = client.post(
+            "/api/cobros",
+            json={"puesto_id": "bazar-osos", "item_ids": [first_id], "metodo": "qr"},
+        )
+        assert r_cobro2.status_code == 201
+        cobro2 = r_cobro2.json()
+
+        wh2 = {
+            "type": "codi.qr.payment_received",
+            "transactionId": "TX_RESET_PARTIAL_2",
+            "codiQrId": cobro2["pey_id"],
+            "amount": 0.01,
+            "numRef": cobro2["num_ref"],
+            "datePaid": int(time.time()),
+            "metadata": {"externalMetadata": {"cobro_id": str(cobro2["id"])}},
+        }
+        raw2, hdr2 = _sign_webhook(wh2, msg_id="msg_reset_partial_2")
+        assert client.post("/webhooks/pey", content=raw2, headers=hdr2).status_code == 200
+
+        r_reset = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": "bazar-osos"})
+        assert r_reset.status_code == 200
+        assert r_reset.json()["restored_items"] == 1
+        bazar_restored = client.get("/api/puestos/bazar-osos").json()
+        assert all(it["estado"] == "disponible" for it in bazar_restored["items"])
+
+        # Non-example puesto cannot be reset via /api/puestos/ejemplos/reset -> 404
+        raw_jpg = _make_jpeg_bytes(400, 300)
+        custom = client.post(
+            "/api/puestos",
+            data={"nombre": "Puesto Propio"},
+            files={"imagen": ("propio.jpg", raw_jpg, "image/jpeg")},
+        ).json()
+        r_404 = client.post("/api/puestos/ejemplos/reset", json={"puesto_id": custom["id"]})
+        assert r_404.status_code == 404
+
+
+def test_legacy_example_puestos_retired_without_fk_violation(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    init_db(settings.db_path)
+
+    now = int(time.time())
+    with open_db(settings.db_path) as conn:
+        with immediate_tx(conn):
+            conn.execute(
+                """
+                INSERT INTO puestos (
+                    id, nombre, imagen_path, imagen_width, imagen_height,
+                    edit_token, publicado, es_ejemplo, created_at
+                ) VALUES ('bazar-diseno', 'Legacy Bazar', 'bazar-diseno.jpg', 1200, 900, 'tok', 1, 1, ?);
+                """,
+                (now,),
+            )
+            cur_item = conn.execute(
+                """
+                INSERT INTO items (puesto_id, nombre, precio_centavos, stock, polygon_json, estado)
+                VALUES ('bazar-diseno', 'Taza Legacy', 18000, 1, '[[0.1,0.1],[0.3,0.1],[0.3,0.3],[0.1,0.3]]', 'vendido');
+                """
+            )
+            item_id = int(cur_item.lastrowid)
+            cur_cobro = conn.execute(
+                """
+                INSERT INTO cobros (
+                    puesto_id, num_ref, pey_id, qr_string, monto_visual_centavos, monto_cobrado_centavos,
+                    metodo, estado, expira_en, created_at
+                ) VALUES ('bazar-diseno', '1', 'qr_legacy', 'QR', 18000, 1, 'qr', 'pagado', ?, ?);
+                """,
+                (now + 600, now),
+            )
+            cobro_id = int(cur_cobro.lastrowid)
+            conn.execute(
+                "INSERT INTO cobro_items (cobro_id, item_id, precio_centavos) VALUES (?, ?, 18000);",
+                (cobro_id, item_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO pagos_webhook (
+                    transaction_id, webhook_id, cobro_id, amount_centavos, date_paid, resultado, created_at
+                ) VALUES ('TX_LEGACY_1', 'wh_legacy_1', ?, 1, ?, 'aplicado', ?);
+                """,
+                (cobro_id, now, now),
+            )
+
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        puestos = client.get("/api/puestos").json()["puestos"]
+        assert {p["id"] for p in puestos} == {"bazar-osos", "llaveros-geek"}
+
+    with open_db(settings.db_path) as conn:
+        legacy = conn.execute(
+            "SELECT es_ejemplo, publicado FROM puestos WHERE id = 'bazar-diseno';"
+        ).fetchone()
+        assert legacy is not None
+        assert int(legacy["es_ejemplo"]) == 0
+        assert int(legacy["publicado"]) == 0
+        wh_row = conn.execute(
+            "SELECT resultado FROM pagos_webhook WHERE transaction_id = 'TX_LEGACY_1';"
+        ).fetchone()
+        assert wh_row is not None and wh_row["resultado"] == "aplicado"

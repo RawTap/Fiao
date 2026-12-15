@@ -35,6 +35,7 @@ from app.db import (
     list_example_puestos,
     mark_reconcile_attempt,
     release_expired_if_needed,
+    reset_example_puestos,
     tx1_reserve_and_create_cobro,
     tx2_confirm_cobro,
     tx2_fail_and_release_cobro,
@@ -82,6 +83,10 @@ class CreateCobroRequest(BaseModel):
     telefono: str | None = None
 
 
+class ResetExamplesRequest(BaseModel):
+    puesto_id: str | None = Field(default=None, max_length=64)
+
+
 def _resolve_edit_token(header_token: str | None, query_token: str | None) -> str:
     token = (header_token or query_token or "").strip()
     if not token:
@@ -99,6 +104,7 @@ def create_app(
     cv_engine = CVEngine(model_path=cfg.cv_model_path)
     upload_limiter = SlidingWindowRateLimiter(max_requests=12, window_seconds=600)
     cobro_limiter = SlidingWindowRateLimiter(max_requests=15, window_seconds=300)
+    reset_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=60)
 
     def current_credentials() -> tuple[str, str]:
         api_key = "" if is_placeholder_secret(cfg.pey_api_key) else cfg.pey_api_key
@@ -200,6 +206,26 @@ def create_app(
         await reconcile_pending_qr_cobros()
         return {
             "demo_mode": cfg.demo_mode,
+            "puestos": list_example_puestos(cfg.db_path),
+        }
+
+    @application.post("/api/puestos/ejemplos/reset")
+    async def api_reset_example_puestos(
+        request: Request,
+        body: ResetExamplesRequest | None = None,
+    ):
+        reset_limiter.check(request)
+        target_id = body.puesto_id if body else None
+        try:
+            result = reset_example_puestos(
+                cfg.db_path,
+                puesto_id=target_id,
+                only_if_all_sold=False,
+            )
+        except PuestoNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {
+            **result,
             "puestos": list_example_puestos(cfg.db_path),
         }
 

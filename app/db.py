@@ -222,9 +222,138 @@ def _format_item_row(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+AUTO_RESET_EXAMPLE_GRACE_SECONDS = 30
+STALE_EXAMPLE_HOLD_SECONDS = 90
+
+
+def reset_example_puestos(
+    db_path: Path,
+    *,
+    puesto_id: str | None = None,
+    only_if_all_sold: bool = False,
+    now_ts: int | None = None,
+) -> dict[str, Any]:
+    """
+    Restore preloaded example puestos back to 'disponible' in place without deleting
+    cobros or pagos_webhook audit/idempotency records.
+    """
+    now = int(now_ts if now_ts is not None else time.time())
+    reset_puestos = 0
+    restored_items = 0
+
+    with open_db(db_path) as conn:
+        with immediate_tx(conn):
+            _release_expired_in_tx(conn, now)
+
+            if puesto_id is not None:
+                row = conn.execute(
+                    "SELECT id FROM puestos WHERE id = ? AND es_ejemplo = 1;",
+                    (puesto_id,),
+                ).fetchone()
+                if row is None:
+                    raise PuestoNotFoundError("Puesto de ejemplo no encontrado")
+                target_ids = [row["id"]]
+            else:
+                rows = conn.execute(
+                    "SELECT id FROM puestos WHERE es_ejemplo = 1 AND publicado = 1 ORDER BY created_at ASC;"
+                ).fetchall()
+                target_ids = [r["id"] for r in rows]
+
+            for pid in target_ids:
+                if only_if_all_sold:
+                    counts = conn.execute(
+                        """
+                        SELECT
+                            COUNT(*) AS total,
+                            SUM(CASE WHEN estado = 'vendido' THEN 1 ELSE 0 END) AS vendidos
+                        FROM items
+                        WHERE puesto_id = ?;
+                        """,
+                        (pid,),
+                    ).fetchone()
+                    total = int(counts["total"] or 0)
+                    vendidos = int(counts["vendidos"] or 0)
+                    if total == 0 or vendidos != total:
+                        continue
+
+                    last_paid_row = conn.execute(
+                        """
+                        SELECT COALESCE(MAX(pw.created_at), 0) AS last_paid
+                        FROM pagos_webhook pw
+                        JOIN cobros c ON c.id = pw.cobro_id
+                        WHERE c.puesto_id = ? AND pw.resultado = 'aplicado';
+                        """,
+                        (pid,),
+                    ).fetchone()
+                    last_paid = int(last_paid_row["last_paid"] or 0)
+                    if last_paid > 0 and (now - last_paid) < AUTO_RESET_EXAMPLE_GRACE_SECONDS:
+                        continue
+
+                    cur = conn.execute(
+                        """
+                        UPDATE items
+                        SET estado = 'disponible',
+                            apartado_hasta = NULL,
+                            apartado_cobro_id = NULL
+                        WHERE puesto_id = ? AND estado = 'vendido';
+                        """,
+                        (pid,),
+                    )
+                    if cur.rowcount > 0:
+                        reset_puestos += 1
+                        restored_items += cur.rowcount
+                else:
+                    changed_for_puesto = 0
+                    cur = conn.execute(
+                        """
+                        UPDATE items
+                        SET estado = 'disponible',
+                            apartado_hasta = NULL,
+                            apartado_cobro_id = NULL
+                        WHERE puesto_id = ? AND estado = 'vendido';
+                        """,
+                        (pid,),
+                    )
+                    changed_for_puesto += cur.rowcount
+
+                    stale_cobros = conn.execute(
+                        """
+                        SELECT id FROM cobros
+                        WHERE puesto_id = ? AND estado = 'pendiente' AND created_at <= ?;
+                        """,
+                        (pid, now - STALE_EXAMPLE_HOLD_SECONDS),
+                    ).fetchall()
+                    for sc in stale_cobros:
+                        sc_id = int(sc["id"])
+                        conn.execute(
+                            "UPDATE cobros SET estado = 'expirado' WHERE id = ? AND estado = 'pendiente';",
+                            (sc_id,),
+                        )
+                        cur_hold = conn.execute(
+                            """
+                            UPDATE items
+                            SET estado = 'disponible',
+                                apartado_hasta = NULL,
+                                apartado_cobro_id = NULL
+                            WHERE apartado_cobro_id = ? AND estado = 'apartado';
+                            """,
+                            (sc_id,),
+                        )
+                        changed_for_puesto += cur_hold.rowcount
+
+                    if changed_for_puesto > 0:
+                        reset_puestos += 1
+                        restored_items += changed_for_puesto
+
+    return {
+        "reset_puestos": reset_puestos,
+        "restored_items": restored_items,
+    }
+
+
 def list_example_puestos(db_path: Path) -> list[dict[str, Any]]:
     """Return published example puestos for the home screen without edit_token."""
-    release_expired_if_needed(db_path)
+    reset_example_puestos(db_path, only_if_all_sold=True)
     with open_db(db_path) as conn:
         rows = conn.execute(
             """
@@ -449,6 +578,20 @@ def get_puesto_public(db_path: Path, puesto_id: str) -> dict[str, Any]:
             "SELECT * FROM items WHERE puesto_id = ? ORDER BY id ASC;",
             (puesto_id,),
         ).fetchall()
+
+    if bool(puesto["es_ejemplo"]) and items and all(r["estado"] == "vendido" for r in items):
+        reset_res = reset_example_puestos(
+            db_path,
+            puesto_id=puesto_id,
+            only_if_all_sold=True,
+            now_ts=now,
+        )
+        if reset_res["restored_items"] > 0:
+            with open_db(db_path) as conn:
+                items = conn.execute(
+                    "SELECT * FROM items WHERE puesto_id = ? ORDER BY id ASC;",
+                    (puesto_id,),
+                ).fetchall()
 
     return {
         "id": puesto["id"],

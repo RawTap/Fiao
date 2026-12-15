@@ -181,6 +181,13 @@
   }
 
   function renderExamplePuestos(puestos) {
+    const resetBtn = el("reset-examples-home-btn");
+    if (puestos.some((p) => p.vendidos > 0)) {
+      resetBtn.classList.remove("hidden");
+    } else {
+      resetBtn.classList.add("hidden");
+    }
+
     const container = el("example-puestos-list");
     clearChildren(container);
 
@@ -327,6 +334,22 @@
     clearChildren(svgNode);
     svgNode.setAttribute("viewBox", "0 0 " + width + " " + height);
 
+    const polysGroup = document.createElementNS(SVG_NS, "g");
+    polysGroup.setAttribute("class", "svg-polygons-layer");
+    const labelsGroup = document.createElementNS(SVG_NS, "g");
+    labelsGroup.setAttribute("class", "svg-labels-layer");
+    labelsGroup.style.pointerEvents = "none";
+    svgNode.appendChild(polysGroup);
+    svgNode.appendChild(labelsGroup);
+
+    const labelScale = Math.max(0.48, Math.min(1.05, Math.max(width, height) / 1150));
+    const fontSize = Math.round(21 * labelScale);
+    const boxHeight = Math.round(33 * labelScale);
+    const halfBoxH = boxHeight / 2;
+    const charWidth = 13.2 * labelScale;
+    const rx = Math.round(10 * labelScale);
+    const strokeW = Math.max(2, Math.round(4.2 * labelScale));
+
     items.forEach((item, idx) => {
       const itemNum = idx + 1;
       const ptsAttr = (item.polygon || [])
@@ -348,6 +371,7 @@
         cls = "poly-selected";
       }
       poly.setAttribute("class", cls);
+      poly.style.strokeWidth = (cls === "poly-selected" ? Math.round(strokeW * 1.45) : strokeW) + "px";
 
       poly.addEventListener("click", (ev) => {
         if (state.drawMode) return;
@@ -358,7 +382,7 @@
           toggleBuyerItem(item);
         }
       });
-      svgNode.appendChild(poly);
+      polysGroup.appendChild(poly);
 
       const rawCenter = polygonCentroid(item.polygon, width, height);
       let labelText;
@@ -379,11 +403,11 @@
             : formatMXN(item.precio_centavos).replace(" MXN", "");
       }
 
-      const boxWidth = Math.max(96, labelText.length * 14 + 22);
+      const boxWidth = Math.round(Math.max(88 * labelScale, labelText.length * charWidth + 20 * labelScale));
       const minCx = Math.min(width / 2, boxWidth / 2 + 4);
       const maxCx = Math.max(width / 2, width - boxWidth / 2 - 4);
-      const minCy = Math.min(height / 2, 20);
-      const maxCy = Math.max(height / 2, height - 20);
+      const minCy = Math.min(height / 2, halfBoxH + 4);
+      const maxCy = Math.max(height / 2, height - halfBoxH - 4);
       const center = {
         x: Math.max(minCx, Math.min(maxCx, rawCenter.x)),
         y: Math.max(minCy, Math.min(maxCy, rawCenter.y)),
@@ -391,23 +415,24 @@
 
       const rect = document.createElementNS(SVG_NS, "rect");
       rect.setAttribute("x", (center.x - boxWidth / 2).toFixed(1));
-      rect.setAttribute("y", (center.y - 17).toFixed(1));
+      rect.setAttribute("y", (center.y - halfBoxH).toFixed(1));
       rect.setAttribute("width", String(boxWidth));
-      rect.setAttribute("height", "34");
-      rect.setAttribute("rx", "10");
+      rect.setAttribute("height", String(boxHeight));
+      rect.setAttribute("rx", String(rx));
       rect.setAttribute(
         "class",
         "svg-label-bg" + (item.estado === "vendido" ? " vendido" : item.estado === "apartado" ? " apartado" : "")
       );
       rect.style.pointerEvents = "none";
-      svgNode.appendChild(rect);
+      labelsGroup.appendChild(rect);
 
       const textEl = document.createElementNS(SVG_NS, "text");
       textEl.setAttribute("x", center.x.toFixed(1));
       textEl.setAttribute("y", center.y.toFixed(1));
       textEl.setAttribute("class", "svg-label-text");
+      textEl.style.fontSize = fontSize + "px";
       textEl.textContent = labelText;
-      svgNode.appendChild(textEl);
+      labelsGroup.appendChild(textEl);
     });
 
     const draftBox =
@@ -932,6 +957,13 @@
     const disponibles = data.items.filter((i) => i.estado === "disponible").length;
     el("buyer-items-summary").textContent = disponibles + " de " + data.items.length + " disponibles";
 
+    const resetBuyerBtn = el("reset-example-buyer-btn");
+    if (Boolean(data.es_ejemplo) && data.items.some((i) => i.estado === "vendido")) {
+      resetBuyerBtn.classList.remove("hidden");
+    } else {
+      resetBuyerBtn.classList.add("hidden");
+    }
+
     const chips = el("buyer-chips-list");
     clearChildren(chips);
     data.items.forEach((item) => {
@@ -1001,6 +1033,26 @@
       el("cart-demo-note").classList.add("hidden");
     }
     bar.classList.remove("hidden");
+  }
+
+  async function triggerResetExamples(puestoId) {
+    try {
+      const resp = await apiFetch("/api/puestos/ejemplos/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ puesto_id: puestoId || null }),
+      });
+      if (state.view === "home") {
+        renderExamplePuestos(resp.puestos || []);
+        showToast("Puestos de ejemplo restaurados", "ok");
+      } else if (state.view === "buyer") {
+        state.selectedItemIds.clear();
+        await refreshBuyerData(true);
+        showToast("Puesto de ejemplo restaurado", "ok");
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   // ---------------- CHECKOUT & POLLING ----------------
@@ -1355,6 +1407,8 @@
     });
 
     el("cobro-modal-close").addEventListener("click", closeCobroModal);
+    el("reset-examples-home-btn").addEventListener("click", () => triggerResetExamples(null));
+    el("reset-example-buyer-btn").addEventListener("click", () => triggerResetExamples(state.puestoId));
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {

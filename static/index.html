@@ -46,7 +46,12 @@
       <section class="section-block">
         <div class="section-head">
           <h2>Puestos de ejemplo listos para probar</h2>
-          <span class="muted small">Sin tomar fotos</span>
+          <div class="section-head-meta">
+            <span class="muted small">Sin tomar fotos</span>
+            <button id="reset-examples-home-btn" type="button" class="btn-link-subtle hidden">
+              Restaurar puestos de ejemplo
+            </button>
+          </div>
         </div>
         <div id="example-puestos-list" class="cards-grid"></div>
       </section>
@@ -149,7 +154,12 @@
       <section class="card">
         <div class="section-head">
           <h2>Toca un artículo para apartarlo</h2>
-          <span id="buyer-items-summary" class="muted small"></span>
+          <div class="section-head-meta">
+            <span id="buyer-items-summary" class="muted small"></span>
+            <button id="reset-example-buyer-btn" type="button" class="btn-link-subtle hidden">
+              Restaurar puesto de ejemplo
+            </button>
+          </div>
         </div>
         <div id="buyer-chips-list" class="chips-grid"></div>
       </section>
