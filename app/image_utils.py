@@ -45,6 +45,7 @@ def process_and_save_image(
     *,
     uploads_dir: Path,
     puesto_id: str,
+    file_stem: str | None = None,
 ) -> tuple[Image.Image, int, int, str]:
     """Decode image, apply EXIF transpose, resize max side <= 1280px, and save JPEG."""
     uploads_dir.mkdir(parents=True, exist_ok=True)
@@ -66,7 +67,8 @@ def process_and_save_image(
         rgb = rgb.resize((new_w, new_h), Image.Resampling.LANCZOS)
         width, height = rgb.size
 
-    filename = f"{puesto_id}.jpg"
+    stem = file_stem or puesto_id
+    filename = f"{stem}.jpg"
     out_path = uploads_dir / filename
     rgb.save(out_path, format="JPEG", quality=85, optimize=True)
     return rgb, width, height, filename

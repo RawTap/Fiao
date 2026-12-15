@@ -12,6 +12,9 @@
     puestoId: null,
     editToken: null,
     puestoData: null,
+    sellerData: null,
+    buyerData: null,
+    activeFotoId: null,
     selectedItemIds: new Set(),
     drawMode: false,
     drawingBox: null,
@@ -461,11 +464,91 @@
     }
   }
 
+  function getPuestoFotos(puesto) {
+    if (puesto && Array.isArray(puesto.fotos) && puesto.fotos.length > 0) {
+      return puesto.fotos;
+    }
+    return [
+      {
+        id: null,
+        imagen_url: puesto.imagen_url,
+        imagen_width: puesto.imagen_width,
+        imagen_height: puesto.imagen_height,
+        orden: 0,
+      },
+    ];
+  }
+
+  function resolveActiveFoto(puesto) {
+    const fotos = getPuestoFotos(puesto);
+    let found = fotos.find((f) => f.id === state.activeFotoId);
+    if (!found) {
+      found = fotos[0];
+      state.activeFotoId = found.id;
+    }
+    return found;
+  }
+
+  function filterItemsForFoto(items, activeFoto, totalFotos) {
+    if (totalFotos <= 1 || !activeFoto || activeFoto.id == null) {
+      return items || [];
+    }
+    return (items || []).filter((it) => it.foto_id === activeFoto.id);
+  }
+
+  function renderFotosTabs(containerEl, fotos, items, mode) {
+    clearChildren(containerEl);
+    if (!fotos || fotos.length <= 1) {
+      containerEl.classList.add("hidden");
+      return;
+    }
+    containerEl.classList.remove("hidden");
+
+    fotos.forEach((foto, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isActive = foto.id === state.activeFotoId;
+      btn.className = "foto-tab" + (isActive ? " active" : "");
+
+      const thumb = document.createElement("img");
+      thumb.src = foto.imagen_url;
+      thumb.alt = "Foto " + (idx + 1);
+      thumb.className = "foto-tab-thumb";
+      btn.appendChild(thumb);
+
+      const fotoItems = (items || []).filter((it) => it.foto_id === foto.id);
+      const label = document.createElement("span");
+      if (mode === "seller") {
+        label.textContent = "Foto " + (idx + 1) + " (" + fotoItems.length + ")";
+      } else {
+        const disp = fotoItems.filter((it) => it.estado === "disponible").length;
+        const sel = fotoItems.filter((it) => state.selectedItemIds.has(it.id)).length;
+        label.textContent =
+          "Foto " + (idx + 1) + " (" + disp + " disp.)" + (sel > 0 ? " · " + sel + " sel." : "");
+      }
+      btn.appendChild(label);
+
+      btn.addEventListener("click", () => {
+        state.activeFotoId = foto.id;
+        state.drawingBox = null;
+        state.highlightedItemId = null;
+        if (mode === "seller" && state.sellerData) {
+          renderSellerView(state.sellerData);
+        } else if (mode === "buyer" && state.buyerData) {
+          renderBuyerView(state.buyerData);
+        }
+      });
+      containerEl.appendChild(btn);
+    });
+  }
+
   // ---------------- SELLER VIEW ----------------
   async function loadSellerView(puestoId, token) {
     state.view = "seller";
     state.puestoId = puestoId;
     state.editToken = token;
+    state.activeFotoId = null;
+    state.sellerData = null;
     state.drawMode = false;
     updateDrawModeUI();
 
@@ -493,10 +576,7 @@
         { headers: { "X-Edit-Token": state.editToken } }
       );
       setDemoMode(data.demo_mode);
-      state.puestoData = {
-        ...data.puesto,
-        items: data.items,
-      };
+      state.sellerData = data;
       renderSellerView(data);
     } catch (err) {
       if (!silent) showToast(err.message, "error");
@@ -504,8 +584,31 @@
   }
 
   function renderSellerView(data) {
+    state.sellerData = data;
     const puesto = data.puesto;
+    const fotos = getPuestoFotos(puesto);
+    const activeFoto = resolveActiveFoto(puesto);
+    const activeItems = filterItemsForFoto(data.items, activeFoto, fotos.length);
+
+    state.puestoData = {
+      ...puesto,
+      imagen_url: activeFoto.imagen_url,
+      imagen_width: activeFoto.imagen_width,
+      imagen_height: activeFoto.imagen_height,
+      active_foto_id: activeFoto.id,
+      items: activeItems,
+    };
+
     el("seller-puesto-title").textContent = puesto.nombre;
+
+    const addFotoBtn = el("seller-add-foto-btn");
+    if (fotos.length >= 6) {
+      addFotoBtn.disabled = true;
+      addFotoBtn.textContent = "Límite 6 fotos";
+    } else if (addFotoBtn.textContent !== "Subiendo foto...") {
+      addFotoBtn.disabled = false;
+      addFotoBtn.textContent = "+ Agregar otra foto";
+    }
 
     const badge = el("seller-status-badge");
     const pubBtn = el("publish-puesto-btn");
@@ -533,25 +636,28 @@
       shareCard.classList.add("hidden");
     }
 
+    renderFotosTabs(el("seller-fotos-bar"), fotos, data.items, "seller");
+
     const img = el("seller-img");
-    if (img.getAttribute("src") !== puesto.imagen_url) {
-      img.src = puesto.imagen_url;
+    if (img.getAttribute("src") !== activeFoto.imagen_url) {
+      img.src = activeFoto.imagen_url;
     }
 
     renderSvgPolygons(
       el("seller-svg"),
-      puesto.imagen_width,
-      puesto.imagen_height,
-      data.items,
+      activeFoto.imagen_width,
+      activeFoto.imagen_height,
+      activeItems,
       "seller"
     );
 
-    renderSellerItemsList(data.items);
+    renderSellerItemsList(activeItems, data.items.length, fotos.length);
     renderSellerVentas(data.resumen, data.ventas, data.alertas);
   }
 
-  function renderSellerItemsList(items) {
-    el("seller-items-count").textContent = String(items.length);
+  function renderSellerItemsList(items, totalAllCount, totalFotos) {
+    el("seller-items-count").textContent =
+      totalFotos > 1 ? items.length + " / " + totalAllCount : String(items.length);
     const list = el("seller-items-list");
     clearChildren(list);
 
@@ -887,6 +993,8 @@
   async function loadBuyerView(puestoId) {
     state.view = "buyer";
     state.puestoId = puestoId;
+    state.activeFotoId = null;
+    state.buyerData = null;
     state.selectedItemIds.clear();
 
     el("view-home").classList.add("hidden");
@@ -940,17 +1048,25 @@
   }
 
   function renderBuyerView(data) {
+    state.buyerData = data;
+    state.puestoData = data;
+    const fotos = getPuestoFotos(data);
+    const activeFoto = resolveActiveFoto(data);
+    const activeItems = filterItemsForFoto(data.items, activeFoto, fotos.length);
+
     el("buyer-puesto-title").textContent = data.nombre;
+    renderFotosTabs(el("buyer-fotos-bar"), fotos, data.items, "buyer");
+
     const img = el("buyer-img");
-    if (img.getAttribute("src") !== data.imagen_url) {
-      img.src = data.imagen_url;
+    if (img.getAttribute("src") !== activeFoto.imagen_url) {
+      img.src = activeFoto.imagen_url;
     }
 
     renderSvgPolygons(
       el("buyer-svg"),
-      data.imagen_width,
-      data.imagen_height,
-      data.items,
+      activeFoto.imagen_width,
+      activeFoto.imagen_height,
+      activeItems,
       "buyer"
     );
 
@@ -966,7 +1082,7 @@
 
     const chips = el("buyer-chips-list");
     clearChildren(chips);
-    data.items.forEach((item) => {
+    activeItems.forEach((item) => {
       const btn = document.createElement("button");
       btn.type = "button";
       const isSelected = state.selectedItemIds.has(item.id);
@@ -1301,6 +1417,58 @@
       updateDrawModeUI();
     });
 
+    el("seller-add-foto-btn").addEventListener("click", () => {
+      el("seller-add-foto-input").click();
+    });
+
+    el("seller-add-foto-input").addEventListener("change", async (ev) => {
+      const input = ev.target;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) {
+        showToast("La imagen supera los 10 MB permitidos", "error");
+        input.value = "";
+        return;
+      }
+
+      const btn = el("seller-add-foto-btn");
+      btn.disabled = true;
+      btn.textContent = "Subiendo foto...";
+      try {
+        const fd = new FormData();
+        fd.append("imagen", file);
+        const added = await apiFetch(
+          "/api/puestos/" + encodeURIComponent(state.puestoId) + "/fotos",
+          {
+            method: "POST",
+            headers: { "X-Edit-Token": state.editToken },
+            body: fd,
+          }
+        );
+        state.activeFotoId = added.foto ? added.foto.id : state.activeFotoId;
+        await refreshSellerData();
+        const detectedCount = (added.items || []).length;
+        if (detectedCount > 0) {
+          showToast(
+            "Foto agregada: IA detectó " + detectedCount + " artículos nuevos.",
+            "ok"
+          );
+        } else {
+          showToast(
+            "Foto agregada. Usa '+ Dibujar caja (4 vértices)' para marcar los artículos en esta foto.",
+            "ok"
+          );
+        }
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        input.value = "";
+        btn.disabled = false;
+        btn.textContent = "+ Agregar otra foto";
+        if (state.sellerData) renderSellerView(state.sellerData);
+      }
+    });
+
     el("publish-puesto-btn").addEventListener("click", async () => {
       try {
         await apiFetch(
@@ -1376,6 +1544,7 @@
               nombre,
               precio_centavos: precioCentavos,
               box: state.pendingBox,
+              foto_id: state.puestoData ? state.puestoData.active_foto_id : state.activeFotoId,
             }),
           });
         }

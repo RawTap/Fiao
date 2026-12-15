@@ -22,7 +22,9 @@ from app.db import (
     InvalidAmountError,
     ItemNotFoundError,
     ItemUnavailableError,
+    PhotoLimitError,
     PuestoNotFoundError,
+    add_foto_to_puesto,
     add_item_to_puesto,
     apply_verified_payment,
     check_db_health,
@@ -41,6 +43,7 @@ from app.db import (
     tx2_fail_and_release_cobro,
     update_or_delete_item,
     update_puesto,
+    verify_puesto_edit_access,
 )
 from app.image_utils import ImageTooLargeError, InvalidImageError, process_and_save_image, read_upload_limited
 from app.pey_client import PHONE_RE, PeyClient, PeyError
@@ -68,6 +71,7 @@ class CreateItemRequest(BaseModel):
     precio_centavos: int = Field(ge=1, le=800_000)
     box: list[float] | None = Field(default=None, min_length=4, max_length=4)
     polygon: list[list[float]] | None = None
+    foto_id: int | None = None
 
 
 class UpdateItemRequest(BaseModel):
@@ -276,6 +280,75 @@ def create_app(
         puesto["demo_mode"] = cfg.demo_mode
         return puesto
 
+    @application.post("/api/puestos/{puesto_id}/fotos", status_code=201)
+    async def api_add_foto(
+        request: Request,
+        puesto_id: str,
+        imagen: UploadFile = File(...),
+        x_edit_token: str | None = Header(default=None),
+        edit_token: str | None = Query(default=None),
+    ):
+        upload_limiter.check(request)
+        token = _resolve_edit_token(x_edit_token, edit_token)
+
+        try:
+            verify_puesto_edit_access(
+                cfg.db_path,
+                puesto_id=puesto_id,
+                edit_token=token,
+                check_foto_limit=True,
+            )
+        except PuestoNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ForbiddenEditError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except PhotoLimitError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            raw_bytes = await read_upload_limited(imagen, cfg.max_upload_bytes)
+        except ImageTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except InvalidImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            pil_img, width, height, filename = process_and_save_image(
+                raw_bytes,
+                uploads_dir=cfg.uploads_dir,
+                puesto_id=puesto_id,
+                file_stem=f"{puesto_id}-f{secrets.token_hex(4)}",
+            )
+        except InvalidImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        detections = await cv_engine.segment(pil_img)
+        polygons = [d.polygon for d in detections]
+
+        try:
+            result = add_foto_to_puesto(
+                cfg.db_path,
+                puesto_id=puesto_id,
+                edit_token=token,
+                imagen_path=filename,
+                imagen_width=width,
+                imagen_height=height,
+                initial_polygons=polygons,
+            )
+        except PuestoNotFoundError as exc:
+            (cfg.uploads_dir / filename).unlink(missing_ok=True)
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ForbiddenEditError as exc:
+            (cfg.uploads_dir / filename).unlink(missing_ok=True)
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except PhotoLimitError as exc:
+            (cfg.uploads_dir / filename).unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        result["cv_mode"] = cv_engine.mode
+        result["demo_mode"] = cfg.demo_mode
+        return result
+
     @application.put("/api/puestos/{puesto_id}")
     async def api_update_puesto(
         puesto_id: str,
@@ -325,6 +398,7 @@ def create_app(
                 nombre=body.nombre.strip(),
                 precio_centavos=body.precio_centavos,
                 polygon=polygon,
+                foto_id=body.foto_id,
             )
         except PuestoNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

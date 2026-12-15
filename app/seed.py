@@ -153,11 +153,20 @@ def seed_example_puestos(settings: Settings) -> None:
                     """,
                     (puesto_id, spec["nombre"], filename, spec["width"], spec["height"], token, now),
                 )
+                cur_foto = conn.execute(
+                    """
+                    INSERT INTO puesto_fotos (
+                        puesto_id, imagen_path, imagen_width, imagen_height, orden, created_at
+                    ) VALUES (?, ?, ?, ?, 0, ?);
+                    """,
+                    (puesto_id, filename, spec["width"], spec["height"], now),
+                )
+                foto_id = int(cur_foto.lastrowid)
                 for item in spec["items"]:
                     conn.execute(
                         """
-                        INSERT INTO items (puesto_id, nombre, precio_centavos, stock, polygon_json, estado)
-                        VALUES (?, ?, ?, 1, ?, 'disponible');
+                        INSERT INTO items (puesto_id, foto_id, nombre, precio_centavos, stock, polygon_json, estado)
+                        VALUES (?, ?, ?, ?, 1, ?, 'disponible');
                         """,
-                        (puesto_id, item["nombre"], item["precio_centavos"], json.dumps(item["polygon"])),
+                        (puesto_id, foto_id, item["nombre"], item["precio_centavos"], json.dumps(item["polygon"])),
                     )

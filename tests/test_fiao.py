@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import time
 from datetime import datetime, timezone
 from io import BytesIO
@@ -947,3 +948,170 @@ def test_legacy_example_puestos_retired_without_fk_violation(tmp_path: Path) -> 
             "SELECT resultado FROM pagos_webhook WHERE transaction_id = 'TX_LEGACY_1';"
         ).fetchone()
         assert wh_row is not None and wh_row["resultado"] == "aplicado"
+
+
+def test_multi_photo_puesto_cross_photo_cart_and_legacy_migration(tmp_path: Path) -> None:
+    # Part A: Legacy DB without puesto_fotos table or items.foto_id migrates cleanly
+    legacy_db = tmp_path / "legacy.db"
+    now = int(time.time())
+    conn_legacy = sqlite3.connect(str(legacy_db))
+    conn_legacy.executescript(
+        """
+        CREATE TABLE puestos (
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            imagen_path TEXT NOT NULL,
+            imagen_width INTEGER NOT NULL DEFAULT 1200,
+            imagen_height INTEGER NOT NULL DEFAULT 900,
+            edit_token TEXT NOT NULL,
+            publicado INTEGER NOT NULL DEFAULT 0,
+            es_ejemplo INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            puesto_id TEXT NOT NULL REFERENCES puestos(id) ON DELETE CASCADE,
+            nombre TEXT NOT NULL,
+            precio_centavos INTEGER NOT NULL,
+            stock INTEGER NOT NULL DEFAULT 1,
+            polygon_json TEXT NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'disponible',
+            apartado_hasta INTEGER,
+            apartado_cobro_id INTEGER
+        );
+        """
+    )
+    conn_legacy.execute(
+        "INSERT INTO puestos (id, nombre, imagen_path, imagen_width, imagen_height, edit_token, publicado, es_ejemplo, created_at) VALUES ('p-old', 'Viejo', 'p-old.jpg', 800, 600, 'tok', 1, 0, ?);",
+        (now,),
+    )
+    conn_legacy.execute(
+        "INSERT INTO items (puesto_id, nombre, precio_centavos, stock, polygon_json, estado) VALUES ('p-old', 'Taza', 10000, 1, '[[0.1,0.1],[0.3,0.1],[0.3,0.3],[0.1,0.3]]', 'disponible');"
+    )
+    conn_legacy.commit()
+    conn_legacy.close()
+
+    init_db(legacy_db)
+    with open_db(legacy_db) as conn:
+        foto_row = conn.execute("SELECT * FROM puesto_fotos WHERE puesto_id = 'p-old';").fetchone()
+        assert foto_row is not None
+        assert foto_row["imagen_path"] == "p-old.jpg"
+        item_row = conn.execute("SELECT foto_id FROM items WHERE puesto_id = 'p-old';").fetchone()
+        assert item_row is not None and int(item_row["foto_id"]) == int(foto_row["id"])
+
+    # Part B: Multi-photo seller uploads, cross-photo cart checkout, and 6-photo limit
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/codi/qr":
+            return httpx.Response(201, json={"id": "qr_multifoto_1", "qrString": "QR_MULTI_1"})
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    settings = _make_settings(tmp_path, demo_mode=True)
+    pey = PeyClient(
+        api_key="pey_test_dummy",
+        base_url="https://api.pey.mx",
+        transport=httpx.MockTransport(handler),
+    )
+    app = create_app(settings=settings, pey_client=pey)
+
+    with TestClient(app) as client:
+        raw_jpg1 = _make_jpeg_bytes(800, 600)
+        created = client.post(
+            "/api/puestos",
+            data={"nombre": "Mesa Multi Foto"},
+            files={"imagen": ("foto1.jpg", raw_jpg1, "image/jpeg")},
+        ).json()
+        puesto_id = created["id"]
+        token = created["edit_token"]
+        assert len(created["fotos"]) == 1
+        foto1_id = created["fotos"][0]["id"]
+
+        item1 = client.post(
+            f"/api/puestos/{puesto_id}/items",
+            headers={"X-Edit-Token": token},
+            json={"nombre": "Objeto Foto 1", "precio_centavos": 12000, "box": [0.1, 0.1, 0.3, 0.3]},
+        ).json()
+        assert item1["foto_id"] == foto1_id
+
+        # Unauthorized photo upload -> 403 and no extra file saved
+        before_files = set(settings.uploads_dir.iterdir())
+        raw_jpg2 = _make_jpeg_bytes(600, 800)
+        r_unauth = client.post(
+            f"/api/puestos/{puesto_id}/fotos",
+            headers={"X-Edit-Token": "wrong-token"},
+            files={"imagen": ("foto2.jpg", raw_jpg2, "image/jpeg")},
+        )
+        assert r_unauth.status_code == 403
+        assert set(settings.uploads_dir.iterdir()) == before_files
+
+        # Authorized upload of Photo 2 -> 201
+        r_foto2 = client.post(
+            f"/api/puestos/{puesto_id}/fotos",
+            headers={"X-Edit-Token": token},
+            files={"imagen": ("foto2.jpg", raw_jpg2, "image/jpeg")},
+        )
+        assert r_foto2.status_code == 201
+        foto2 = r_foto2.json()["foto"]
+        assert foto2["orden"] == 1
+        assert foto2["imagen_url"] != created["fotos"][0]["imagen_url"]
+        r_img2 = client.get(foto2["imagen_url"])
+        assert r_img2.status_code == 200
+        assert r_img2.headers["content-type"].startswith("image/jpeg")
+
+        # Add manual 4-vertex item on Photo 2
+        item2 = client.post(
+            f"/api/puestos/{puesto_id}/items",
+            headers={"X-Edit-Token": token},
+            json={
+                "nombre": "Objeto Foto 2",
+                "precio_centavos": 8500,
+                "box": [0.4, 0.4, 0.7, 0.7],
+                "foto_id": foto2["id"],
+            },
+        ).json()
+        assert item2["foto_id"] == foto2["id"]
+        assert item1["foto_id"] != item2["foto_id"]
+
+        public = client.get(f"/api/puestos/{puesto_id}").json()
+        assert len(public["fotos"]) == 2
+
+        # Cross-photo cart checkout in 1 CoDi QR + signed webhook
+        r_cobro = client.post(
+            "/api/cobros",
+            json={"puesto_id": puesto_id, "item_ids": [item1["id"], item2["id"]], "metodo": "qr"},
+        )
+        assert r_cobro.status_code == 201
+        cobro = r_cobro.json()
+
+        wh = {
+            "type": "codi.qr.payment_received",
+            "transactionId": "TX_MULTI_PHOTO_1",
+            "codiQrId": cobro["pey_id"],
+            "amount": 0.01,
+            "numRef": cobro["num_ref"],
+            "datePaid": int(time.time()),
+            "metadata": {"externalMetadata": {"cobro_id": str(cobro["id"])}},
+        }
+        raw_wh, hdr_wh = _sign_webhook(wh, msg_id="msg_multi_photo_1")
+        assert client.post("/webhooks/pey", content=raw_wh, headers=hdr_wh).status_code == 200
+
+        after = client.get(f"/api/puestos/{puesto_id}").json()
+        states = {it["id"]: it["estado"] for it in after["items"]}
+        assert states[item1["id"]] == "vendido"
+        assert states[item2["id"]] == "vendido"
+
+        # Upload Photos 3..6 -> 201, then Photo 7 -> 400 limit
+        for n in range(3, 7):
+            r_extra = client.post(
+                f"/api/puestos/{puesto_id}/fotos",
+                headers={"X-Edit-Token": token},
+                files={"imagen": (f"foto{n}.jpg", raw_jpg1, "image/jpeg")},
+            )
+            assert r_extra.status_code == 201
+
+        r_limit = client.post(
+            f"/api/puestos/{puesto_id}/fotos",
+            headers={"X-Edit-Token": token},
+            files={"imagen": ("foto7.jpg", raw_jpg1, "image/jpeg")},
+        )
+        assert r_limit.status_code == 400
+        assert "Máximo 6 fotos" in r_limit.json()["detail"]

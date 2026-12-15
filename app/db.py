@@ -35,6 +35,13 @@ class InvalidAmountError(DBError):
     """Raised when computed amount is outside CoDi bounds."""
 
 
+class PhotoLimitError(DBError):
+    """Raised when a puesto has reached the maximum number of photos."""
+
+
+MAX_FOTOS_PER_PUESTO = 6
+
+
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS puestos (
     id TEXT PRIMARY KEY,
@@ -48,9 +55,22 @@ CREATE TABLE IF NOT EXISTS puestos (
     created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS puesto_fotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    puesto_id TEXT NOT NULL REFERENCES puestos(id) ON DELETE CASCADE,
+    imagen_path TEXT NOT NULL,
+    imagen_width INTEGER NOT NULL DEFAULT 1200,
+    imagen_height INTEGER NOT NULL DEFAULT 900,
+    orden INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_puesto_fotos_puesto ON puesto_fotos(puesto_id, orden, id);
+
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     puesto_id TEXT NOT NULL REFERENCES puestos(id) ON DELETE CASCADE,
+    foto_id INTEGER REFERENCES puesto_fotos(id),
     nombre TEXT NOT NULL,
     precio_centavos INTEGER NOT NULL CHECK(precio_centavos >= 1 AND precio_centavos <= 800000),
     stock INTEGER NOT NULL DEFAULT 1 CHECK(stock = 1),
@@ -141,10 +161,42 @@ def immediate_tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: Path) -> None:
-    """Initialize parent directories and SQLite schema."""
+    """Initialize parent directories, SQLite schema, and idempotent multi-photo migration."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with open_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        item_cols = {
+            str(r["name"])
+            for r in conn.execute("PRAGMA table_info(items);").fetchall()
+        }
+        if "foto_id" not in item_cols:
+            conn.execute("ALTER TABLE items ADD COLUMN foto_id INTEGER REFERENCES puesto_fotos(id);")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_items_foto ON items(foto_id);")
+
+        with immediate_tx(conn):
+            conn.execute(
+                """
+                INSERT INTO puesto_fotos (puesto_id, imagen_path, imagen_width, imagen_height, orden, created_at)
+                SELECT p.id, p.imagen_path, p.imagen_width, p.imagen_height, 0, p.created_at
+                FROM puestos p
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM puesto_fotos pf WHERE pf.puesto_id = p.id
+                );
+                """
+            )
+            conn.execute(
+                """
+                UPDATE items
+                SET foto_id = (
+                    SELECT pf.id
+                    FROM puesto_fotos pf
+                    WHERE pf.puesto_id = items.puesto_id
+                    ORDER BY pf.orden ASC, pf.id ASC
+                    LIMIT 1
+                )
+                WHERE foto_id IS NULL;
+                """
+            )
 
 
 def check_db_health(db_path: Path) -> dict[str, Any]:
@@ -209,10 +261,30 @@ def release_expired_if_needed(db_path: Path, now_ts: int | None = None) -> None:
             _release_expired_in_tx(conn, now)
 
 
+def _format_foto_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "puesto_id": row["puesto_id"],
+        "imagen_url": f"/uploads/{row['imagen_path']}",
+        "imagen_width": int(row["imagen_width"]),
+        "imagen_height": int(row["imagen_height"]),
+        "orden": int(row["orden"]),
+    }
+
+
+def _get_puesto_fotos(conn: sqlite3.Connection, puesto_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM puesto_fotos WHERE puesto_id = ? ORDER BY orden ASC, id ASC;",
+        (puesto_id,),
+    ).fetchall()
+    return [_format_foto_row(r) for r in rows]
+
+
 def _format_item_row(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": int(row["id"]),
         "puesto_id": row["puesto_id"],
+        "foto_id": int(row["foto_id"]) if row["foto_id"] is not None else None,
         "nombre": row["nombre"],
         "precio_centavos": int(row["precio_centavos"]),
         "stock": int(row["stock"]),
@@ -426,13 +498,24 @@ def create_puesto(
                     now,
                 ),
             )
+            cur_foto = conn.execute(
+                """
+                INSERT INTO puesto_fotos (
+                    puesto_id, imagen_path, imagen_width, imagen_height, orden, created_at
+                ) VALUES (?, ?, ?, ?, 0, ?);
+                """,
+                (puesto_id, imagen_path, imagen_width, imagen_height, now),
+            )
+            foto_id = int(cur_foto.lastrowid)
+            foto_row = conn.execute("SELECT * FROM puesto_fotos WHERE id = ?;", (foto_id,)).fetchone()
+
             for idx, poly in enumerate(initial_polygons, start=1):
                 cur = conn.execute(
                     """
-                    INSERT INTO items (puesto_id, nombre, precio_centavos, stock, polygon_json, estado)
-                    VALUES (?, ?, ?, 1, ?, 'disponible');
+                    INSERT INTO items (puesto_id, foto_id, nombre, precio_centavos, stock, polygon_json, estado)
+                    VALUES (?, ?, ?, ?, 1, ?, 'disponible');
                     """,
-                    (puesto_id, f"Articulo {idx}", 10000, json.dumps(poly)),
+                    (puesto_id, foto_id, f"Articulo {idx}", 10000, json.dumps(poly)),
                 )
                 row = conn.execute("SELECT * FROM items WHERE id = ?;", (cur.lastrowid,)).fetchone()
                 created_items.append(_format_item_row(row))
@@ -445,6 +528,7 @@ def create_puesto(
         "imagen_height": imagen_height,
         "publicado": publicado,
         "edit_token": edit_token,
+        "fotos": [_format_foto_row(foto_row)],
         "items": created_items,
     }
 
@@ -481,6 +565,87 @@ def update_puesto(
     return get_puesto_public(db_path, puesto_id)
 
 
+def verify_puesto_edit_access(
+    db_path: Path,
+    *,
+    puesto_id: str,
+    edit_token: str,
+    check_foto_limit: bool = False,
+) -> None:
+    """Validate puesto existence, edit_token, and optionally remaining photo capacity."""
+    with open_db(db_path) as conn:
+        _verify_puesto_token(conn, puesto_id, edit_token)
+        if check_foto_limit:
+            count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM puesto_fotos WHERE puesto_id = ?;",
+                    (puesto_id,),
+                ).fetchone()[0]
+            )
+            if count >= MAX_FOTOS_PER_PUESTO:
+                raise PhotoLimitError(f"Máximo {MAX_FOTOS_PER_PUESTO} fotos por puesto")
+
+
+def add_foto_to_puesto(
+    db_path: Path,
+    *,
+    puesto_id: str,
+    edit_token: str,
+    imagen_path: str,
+    imagen_width: int,
+    imagen_height: int,
+    initial_polygons: list[list[list[float]]],
+) -> dict[str, Any]:
+    """Attach an additional photo and its segmented items to an existing puesto."""
+    now = int(time.time())
+    created_items: list[dict[str, Any]] = []
+    with open_db(db_path) as conn:
+        with immediate_tx(conn):
+            _verify_puesto_token(conn, puesto_id, edit_token)
+            count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM puesto_fotos WHERE puesto_id = ?;",
+                    (puesto_id,),
+                ).fetchone()[0]
+            )
+            if count >= MAX_FOTOS_PER_PUESTO:
+                raise PhotoLimitError(f"Máximo {MAX_FOTOS_PER_PUESTO} fotos por puesto")
+
+            cur_foto = conn.execute(
+                """
+                INSERT INTO puesto_fotos (
+                    puesto_id, imagen_path, imagen_width, imagen_height, orden, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (puesto_id, imagen_path, imagen_width, imagen_height, count, now),
+            )
+            foto_id = int(cur_foto.lastrowid)
+            foto_row = conn.execute("SELECT * FROM puesto_fotos WHERE id = ?;", (foto_id,)).fetchone()
+
+            base_idx = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM items WHERE puesto_id = ?;",
+                    (puesto_id,),
+                ).fetchone()[0]
+            )
+            for idx, poly in enumerate(initial_polygons, start=1):
+                cur = conn.execute(
+                    """
+                    INSERT INTO items (puesto_id, foto_id, nombre, precio_centavos, stock, polygon_json, estado)
+                    VALUES (?, ?, ?, ?, 1, ?, 'disponible');
+                    """,
+                    (puesto_id, foto_id, f"Articulo {base_idx + idx}", 10000, json.dumps(poly)),
+                )
+                row = conn.execute("SELECT * FROM items WHERE id = ?;", (cur.lastrowid,)).fetchone()
+                created_items.append(_format_item_row(row))
+
+    return {
+        "foto": _format_foto_row(foto_row),
+        "items": created_items,
+        "total_fotos": count + 1,
+    }
+
+
 def add_item_to_puesto(
     db_path: Path,
     *,
@@ -489,17 +654,33 @@ def add_item_to_puesto(
     nombre: str,
     precio_centavos: int,
     polygon: list[list[float]],
+    foto_id: int | None = None,
 ) -> dict[str, Any]:
     """Add a manual item (4-vertex or arbitrary normalized polygon) to a puesto."""
     with open_db(db_path) as conn:
         with immediate_tx(conn):
             _verify_puesto_token(conn, puesto_id, edit_token)
+            if foto_id is not None:
+                foto_row = conn.execute(
+                    "SELECT id FROM puesto_fotos WHERE id = ? AND puesto_id = ?;",
+                    (foto_id, puesto_id),
+                ).fetchone()
+                if foto_row is None:
+                    raise PuestoNotFoundError("Foto no encontrada en este puesto")
+                resolved_foto_id = int(foto_row["id"])
+            else:
+                first_foto = conn.execute(
+                    "SELECT id FROM puesto_fotos WHERE puesto_id = ? ORDER BY orden ASC, id ASC LIMIT 1;",
+                    (puesto_id,),
+                ).fetchone()
+                resolved_foto_id = int(first_foto["id"]) if first_foto is not None else None
+
             cur = conn.execute(
                 """
-                INSERT INTO items (puesto_id, nombre, precio_centavos, stock, polygon_json, estado)
-                VALUES (?, ?, ?, 1, ?, 'disponible');
+                INSERT INTO items (puesto_id, foto_id, nombre, precio_centavos, stock, polygon_json, estado)
+                VALUES (?, ?, ?, ?, 1, ?, 'disponible');
                 """,
-                (puesto_id, nombre, precio_centavos, json.dumps(polygon)),
+                (puesto_id, resolved_foto_id, nombre, precio_centavos, json.dumps(polygon)),
             )
             row = conn.execute("SELECT * FROM items WHERE id = ?;", (cur.lastrowid,)).fetchone()
     return _format_item_row(row)
@@ -574,6 +755,7 @@ def get_puesto_public(db_path: Path, puesto_id: str) -> dict[str, Any]:
         ).fetchone()
         if puesto is None:
             raise PuestoNotFoundError("Puesto no encontrado")
+        fotos = _get_puesto_fotos(conn, puesto_id)
         items = conn.execute(
             "SELECT * FROM items WHERE puesto_id = ? ORDER BY id ASC;",
             (puesto_id,),
@@ -602,6 +784,7 @@ def get_puesto_public(db_path: Path, puesto_id: str) -> dict[str, Any]:
         "publicado": bool(puesto["publicado"]),
         "es_ejemplo": bool(puesto["es_ejemplo"]),
         "server_now": now,
+        "fotos": fotos,
         "items": [_format_item_row(r) for r in items],
     }
 
@@ -1048,6 +1231,7 @@ def get_puesto_ventas(db_path: Path, *, puesto_id: str, edit_token: str) -> dict
     release_expired_if_needed(db_path, now)
     with open_db(db_path) as conn:
         puesto = _verify_puesto_token(conn, puesto_id, edit_token)
+        fotos = _get_puesto_fotos(conn, puesto_id)
         items = conn.execute(
             "SELECT * FROM items WHERE puesto_id = ? ORDER BY id ASC;",
             (puesto_id,),
@@ -1124,6 +1308,7 @@ def get_puesto_ventas(db_path: Path, *, puesto_id: str, edit_token: str) -> dict
             "imagen_width": int(puesto["imagen_width"]),
             "imagen_height": int(puesto["imagen_height"]),
             "publicado": bool(puesto["publicado"]),
+            "fotos": fotos,
         },
         "server_now": now,
         "resumen": {

@@ -43,7 +43,7 @@
               <li><strong>Separa un poco cada artículo</strong>; si se enciman o están amontonados, la IA los junta o los omite.</li>
               <li><strong>Toma la foto desde arriba</strong> o de frente, con la mesa completa en el cuadro.</li>
               <li><strong>Buena luz y fondo liso</strong> (mantel o mesa); evita contraluz y fondos con mucho estampado.</li>
-              <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, crea otro puesto con una segunda foto.</li>
+              <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, agrega otra foto dentro del mismo puesto (un solo QR y carrito).</li>
             </ul>
             <p class="muted small">
               La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con "Dibujar caja" en 2 segundos.
@@ -95,6 +95,10 @@
           <button id="toggle-draw-btn" type="button" class="btn btn-secondary">
             + Dibujar caja (4 vértices)
           </button>
+          <input id="seller-add-foto-input" type="file" accept="image/*" capture="environment" class="hidden">
+          <button id="seller-add-foto-btn" type="button" class="btn btn-outline">
+            + Agregar otra foto
+          </button>
           <a id="seller-preview-link" href="#" class="btn btn-outline hidden">Ver como comprador</a>
         </div>
         <p id="seller-draw-hint" class="muted small">
@@ -103,6 +107,7 @@
       </div>
 
       <div class="photo-stage-wrap card">
+        <div id="seller-fotos-bar" class="fotos-tabs hidden"></div>
         <div id="seller-stage" class="photo-stage">
           <img id="seller-img" alt="Foto del puesto" draggable="false">
           <svg id="seller-svg" class="photo-svg" preserveAspectRatio="none"></svg>
@@ -157,6 +162,7 @@
       </div>
 
       <div class="photo-stage-wrap card">
+        <div id="buyer-fotos-bar" class="fotos-tabs hidden"></div>
         <div id="buyer-stage" class="photo-stage">
           <img id="buyer-img" alt="Foto interactiva del puesto" draggable="false">
           <svg id="buyer-svg" class="photo-svg" preserveAspectRatio="none"></svg>
