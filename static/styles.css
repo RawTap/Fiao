@@ -28,18 +28,22 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+html {
+  background: var(--crema);
+  min-height: 100dvh;
   overflow-x: clip;
 }
 
 body {
   margin: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--crema);
   color: var(--cafe);
   line-height: 1.45;
-  padding-bottom: 24px;
+  overflow-x: clip;
 }
 
 #view-buyer {
@@ -104,6 +108,8 @@ body {
 }
 
 .container {
+  flex: 1 0 auto;
+  width: 100%;
   max-width: 1120px;
   margin: 0 auto;
   padding: 14px;
@@ -523,10 +529,10 @@ input[type="file"] {
   flex: 1;
 }
 
-.puesto-card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.puesto-card-stats {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--cafe-muted);
 }
 
 .puesto-card-actions {
@@ -629,17 +635,32 @@ input[type="file"] {
   color: var(--cafe-muted);
 }
 
-.home-footer {
-  margin-top: 28px;
-  padding: 16px 4px 8px;
+.site-footer {
+  background: var(--crema);
   border-top: 1px solid var(--border);
+  color: var(--cafe);
+  font-size: 13px;
+  line-height: 1.45;
   text-align: center;
-  font-size: 0.84rem;
-  color: var(--cafe-muted);
+  padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.home-footer p {
+.site-footer p {
   margin: 0;
+}
+
+.site-footer-link {
+  color: var(--cafe);
+  text-decoration: underline;
+  display: inline-block;
+  padding: 4px 2px;
+}
+
+.site-footer-link:hover {
+  color: var(--rosa-dark);
 }
 
 .view-header {
@@ -1659,4 +1680,57 @@ input[type="file"] {
   font-weight: 600;
   text-align: right;
   word-break: break-word;
+}
+
+.privacy-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.privacy-back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+
+.privacy-card h1 {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+
+.privacy-card h2 {
+  margin-top: 18px;
+  margin-bottom: 6px;
+  font-size: 1.02rem;
+}
+
+.privacy-card p,
+.privacy-card ul {
+  margin: 0 0 10px;
+  font-size: 0.94rem;
+}
+
+.privacy-card ul {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.privacy-card a {
+  color: var(--cafe);
+  text-decoration: underline;
+}
+
+.privacy-card a:hover {
+  color: var(--rosa-dark);
+}
+
+.privacy-meta {
+  margin-top: 18px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.84rem !important;
+  color: var(--cafe-muted);
 }

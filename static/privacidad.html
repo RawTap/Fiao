@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Aviso de privacidad · Fiao</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-badge">F</span>
+        <span>Fiao</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="privacy-wrap">
+      <a href="/" class="back-link privacy-back-link">&larr; Volver</a>
+
+      <article class="card privacy-card">
+        <h1>Aviso de privacidad de Fiao</h1>
+
+        <h2>¿Quién es responsable de tus datos?</h2>
+        <p>
+          <strong>Cesar Cibrian</strong>, con domicilio en <strong>Baja California, México</strong>, es responsable del tratamiento de los datos personales recabados a través de Fiao. Contacto:
+          <a href="mailto:cesarcibrian.ai@gmail.com">cesarcibrian.ai@gmail.com</a>.
+        </p>
+
+        <h2>¿Qué datos recabamos?</h2>
+        <ul>
+          <li><strong>Si pagas con CoDi Push:</strong> tu número celular de 10 dígitos únicamente en tránsito para solicitar el cobro (Fiao no lo guarda en base de datos ni lo escribe en logs).</li>
+          <li><strong>Si pagas con CoDi QR:</strong> Fiao no te pide datos personales; pagas directamente desde tu app bancaria.</li>
+          <li><strong>Si creas un puesto:</strong> nombre del puesto, fotos de tu mesa, nombres y precios de artículos. Te pedimos no subir fotos donde aparezcan personas ni datos personales visibles.</li>
+          <li><strong>Datos técnicos del servidor:</strong> dirección IP (en memoria temporal para limitar abuso) y registros técnicos estándar de conexión (fecha, hora y ruta).</li>
+        </ul>
+        <p>No recabamos datos personales sensibles ni almacenamos cuentas bancarias o CLABE.</p>
+
+        <h2>¿Para qué los usamos?</h2>
+        <p>
+          Finalidades necesarias: generar y enviar el cobro CoDi, confirmar el pago, marcar el artículo como vendido y mostrar el estado del puesto. No tenemos finalidades secundarias: no hacemos publicidad ni perfiles.
+        </p>
+
+        <h2>¿Con quién los compartimos?</h2>
+        <p>
+          Si pagas con CoDi Push, tu número celular se envía a <strong>pey</strong>, proveedor del API de pagos CoDi, solo para generar el cobro (su aviso de privacidad está en
+          <a href="https://pey.mx/legal/aviso-de-privacidad" target="_blank" rel="noopener noreferrer">https://pey.mx/legal/aviso-de-privacidad</a>).
+          El pago lo procesan <strong>CoDi/SPEI y tu banco</strong>. Fiao se aloja en <strong>Railway</strong>. No vendemos tus datos.
+        </p>
+
+        <h2>¿Cuánto tiempo los conservamos?</h2>
+        <p>
+          Fiao <strong>no conserva tu número celular</strong> después de enviarlo a pey para generar el cobro. Los puestos y sus fotos se conservan mientras estén publicados o hasta que pidas borrarlos.
+        </p>
+
+        <h2>Datos en tu dispositivo</h2>
+        <p>
+          Fiao guarda localmente en tu navegador la lista de «Mis puestos recientes» para que puedas volver a editarlos. Esa lista no se envía a nuestros servidores.
+        </p>
+
+        <h2>Tus derechos (ARCO)</h2>
+        <p>
+          Puedes pedir acceso, rectificación, cancelación u oposición (derechos ARCO), solicitar el borrado de un puesto o foto, o retirar tu consentimiento escribiendo a
+          <a href="mailto:cesarcibrian.ai@gmail.com">cesarcibrian.ai@gmail.com</a>.
+          Responderemos en los plazos que marca la ley.
+        </p>
+
+        <h2>Cambios a este aviso</h2>
+        <p>Publicaremos cualquier cambio en esta misma página.</p>
+
+        <p class="privacy-meta">
+          <em>Fiao es un proyecto independiente hecho para Hackatón México 2026 y no es un producto oficial de pey ni de Banco de México. En modo demo los cobros son de $0.01 MXN reales vía CoDi.</em><br>
+          <em>Última actualización: 15 de diciembre de 2026.</em>
+        </p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <p>Fiao · Proyecto independiente hecho para Hackatón México. No es un producto oficial de pey ni de Banco de México.</p>
+    <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi.</p>
+    <p><a href="/privacidad" class="site-footer-link">Aviso de privacidad</a></p>
+  </footer>
+</body>
+</html>

@@ -616,6 +616,13 @@ def create_app(
     async def spa_seller(puesto_id: str):
         return _serve_spa()
 
+    @application.get("/privacidad")
+    async def static_privacidad():
+        privacy_file = STATIC_DIR / "privacidad.html"
+        if not privacy_file.is_file():
+            raise HTTPException(status_code=404, detail="Aviso de privacidad no encontrado")
+        return FileResponse(privacy_file)
+
     return application
 
 

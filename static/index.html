@@ -170,7 +170,7 @@
                 <li><strong>Mejor 5 a 12 artículos por foto.</strong> Si tienes más, agrega otra foto dentro del mismo puesto (un solo QR y carrito).</li>
               </ul>
               <p class="muted small">
-                La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con "Dibujar caja" en 2 segundos.
+                La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con «+ Marcar artículo que falta» en 2 segundos.
               </p>
             </details>
             <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
@@ -187,10 +187,6 @@
         </div>
         <div id="my-puestos-list" class="cards-grid"></div>
       </section>
-
-      <footer class="home-footer">
-        <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi</p>
-      </footer>
     </section>
 
     <!-- VISTA VENDEDOR / EDITOR -->
@@ -209,7 +205,7 @@
       <div class="card toolbar-card">
         <div class="toolbar-row">
           <button id="toggle-draw-btn" type="button" class="btn btn-secondary">
-            + Dibujar caja (4 vértices)
+            + Marcar artículo que falta
           </button>
           <input id="seller-add-foto-input" type="file" accept="image/*" capture="environment" class="hidden">
           <button id="seller-add-foto-btn" type="button" class="btn btn-outline">
@@ -218,7 +214,7 @@
           <a id="seller-preview-link" href="#" class="btn btn-outline hidden">Ver como comprador</a>
         </div>
         <p id="seller-draw-hint" class="muted small">
-          Toca cualquier polígono en la foto o en la lista para ajustar nombre, precio o descartarlo. Si faltó algún objeto, usa "+ Dibujar caja (4 vértices)".
+          Toca un artículo en la foto para ponerle nombre y precio, o quítalo si no es tuyo. ¿Faltó algo? Usa «+ Marcar artículo que falta».
         </p>
       </div>
 
@@ -271,7 +267,7 @@
         <div class="legend">
           <span class="legend-chip legend-disp"><span aria-hidden="true">&#9679;</span> Disponible</span>
           <span class="legend-chip legend-apar"><span aria-hidden="true">&#9680;</span> Apartado</span>
-          <span class="legend-chip legend-vend"><span aria-hidden="true">&#10005;</span> Vendido</span>
+          <span class="legend-chip legend-vend">Vendido</span>
         </div>
       </div>
 
@@ -317,6 +313,12 @@
       </div>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <p>Fiao · Proyecto independiente hecho para Hackatón México. No es un producto oficial de pey ni de Banco de México.</p>
+    <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi.</p>
+    <p><a href="/privacidad" class="site-footer-link">Aviso de privacidad</a></p>
+  </footer>
 
   <!-- MODAL NUEVO / EDITAR ITEM VENDEDOR -->
   <div id="item-modal" class="modal hidden" role="dialog" aria-modal="true">

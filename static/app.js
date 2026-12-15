@@ -242,22 +242,16 @@
       title.textContent = p.nombre;
       body.appendChild(title);
 
-      const chips = document.createElement("div");
-      chips.className = "puesto-card-chips";
+      const stats = document.createElement("p");
+      stats.className = "puesto-card-stats";
+      stats.textContent =
+        p.disponibles +
+        (p.disponibles === 1 ? " disponible" : " disponibles") +
+        " · " +
+        p.vendidos +
+        (p.vendidos === 1 ? " vendido" : " vendidos");
 
-      const dispChip = document.createElement("span");
-      dispChip.className = "legend-chip legend-disp";
-      dispChip.textContent =
-        "● " + p.disponibles + (p.disponibles === 1 ? " disponible" : " disponibles");
-      chips.appendChild(dispChip);
-
-      const vendChip = document.createElement("span");
-      vendChip.className = "legend-chip legend-vend";
-      vendChip.textContent =
-        "✕ " + p.vendidos + (p.vendidos === 1 ? " vendido" : " vendidos");
-      chips.appendChild(vendChip);
-
-      body.appendChild(chips);
+      body.appendChild(stats);
 
       const actions = document.createElement("div");
       actions.className = "puesto-card-actions";
@@ -779,7 +773,7 @@
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "muted small";
-      empty.textContent = "Aún no hay artículos marcados. Activa 'Dibujar caja (4 vértices)' y arrastra sobre un producto.";
+      empty.textContent = "Aún no hay artículos marcados. Activa «+ Marcar artículo que falta» y arrastra sobre un producto.";
       list.appendChild(empty);
       return;
     }
@@ -920,11 +914,11 @@
       hint.textContent =
         'Modo dibujo activo: arrastra sobre la foto para encerrar el objeto faltante en 4 vértices (o toca "Cancelar dibujo").';
     } else {
-      btn.textContent = "+ Dibujar caja (4 vértices)";
+      btn.textContent = "+ Marcar artículo que falta";
       btn.className = "btn btn-secondary";
       stage.classList.remove("drawing-active");
       hint.textContent =
-        'Toca cualquier polígono en la foto o en la lista para ajustar nombre, precio o descartarlo. Si faltó algún objeto, usa "+ Dibujar caja (4 vértices)".';
+        "Toca un artículo en la foto para ponerle nombre y precio, o quítalo si no es tuyo. ¿Faltó algo? Usa «+ Marcar artículo que falta».";
       state.drawingBox = null;
     }
   }
@@ -1243,7 +1237,7 @@
             : "● ¡Apártalo!"
           : item.estado === "apartado"
           ? "◐ Apartado"
-          : "✕ Ya se lo llevaron";
+          : "Ya se lo llevaron";
 
       btn.appendChild(nameSpan);
       btn.appendChild(priceSpan);
@@ -1653,17 +1647,17 @@
         const detectedCount = (created.items || []).length;
         if (detectedCount >= 3) {
           showToast(
-            "IA detectó " + detectedCount + " artículos. Toca cada uno para ajustar nombre y precio; si faltó alguno, usa '+ Dibujar caja'.",
+            "IA detectó " + detectedCount + " artículos. Toca cada uno para ajustar nombre y precio; si faltó alguno, usa «+ Marcar artículo que falta».",
             "ok"
           );
         } else if (detectedCount > 0) {
           showToast(
-            "IA detectó solo " + detectedCount + ". Marca los demás con '+ Dibujar caja' (tip: separa los artículos y toma la foto desde arriba).",
+            "IA detectó solo " + detectedCount + ". Marca los demás con «+ Marcar artículo que falta» (tip: separa los artículos y toma la foto desde arriba).",
             "ok"
           );
         } else {
           showToast(
-            "La IA no reconoció artículos en esta foto. Márcalos con '+ Dibujar caja (4 vértices)'; con buena luz y artículos separados detecta más.",
+            "La IA no reconoció artículos en esta foto. Márcalos con «+ Marcar artículo que falta»; con buena luz y artículos separados detecta más.",
             "ok"
           );
         }
@@ -1724,7 +1718,7 @@
           );
         } else {
           showToast(
-            "Foto agregada. Usa '+ Dibujar caja (4 vértices)' para marcar los artículos en esta foto.",
+            "Foto agregada. Usa «+ Marcar artículo que falta» para marcar los artículos en esta foto.",
             "ok"
           );
         }

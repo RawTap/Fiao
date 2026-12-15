@@ -1278,3 +1278,17 @@ def test_rate_limiter_uses_rightmost_forwarded_ip() -> None:
 
     # Different real rightmost IP gets its own bucket
     limiter.check(make_req("10.0.0.1, 198.51.100.8"))
+
+
+def test_privacidad_static_page(tmp_path: Path) -> None:
+    app = create_app(settings=_make_settings(tmp_path))
+    with TestClient(app) as client:
+        resp = client.get("/privacidad")
+        assert resp.status_code == 200
+        body = resp.text
+        assert "Aviso de privacidad de Fiao" in body
+        assert "Cesar Cibrian" in body
+        assert "Baja California" in body
+        assert "cesarcibrian.ai@gmail.com" in body
+        assert 'href="/"' in body
+        assert "Volver" in body
