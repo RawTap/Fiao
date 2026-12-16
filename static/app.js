@@ -1494,8 +1494,8 @@
       const subject = itemList.length > 1 ? "estos artículos cuestan " : "este artículo cuesta ";
       const chargeCopy =
         cobro.monto_cobrado_centavos === 1
-          ? "Hoy se cobra solo 1 centavo."
-          : "Hoy se cobra " + formatMXN(cobro.monto_cobrado_centavos) + ".";
+          ? "Hoy pagas $0.01 a la cuenta demo de Fiao."
+          : "Hoy pagas " + formatMXN(cobro.monto_cobrado_centavos) + " a la cuenta demo de Fiao.";
       demoLine.textContent = "Modo demo: " + subject + visualPesos + ". " + chargeCopy;
       amountsEl.appendChild(demoLine);
     }

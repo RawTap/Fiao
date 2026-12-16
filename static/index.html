@@ -173,6 +173,9 @@
                 La IA reconoce mejor objetos comunes (peluches, tazas, botellas, libros, mochilas). Si omite algún artículo, márcalo tú con «+ Marcar artículo que falta» en 2 segundos.
               </p>
             </details>
+            <p class="muted small create-demo-note">
+              <strong>Modo demo:</strong> no necesitas registrar tu cuenta ni CLABE. Los cobros de prueba ($0.01 MXN reales) llegan a la cuenta demo de Fiao en pey (en producción cada vendedor conecta su propia cuenta).
+            </p>
             <button id="create-puesto-btn" type="submit" class="btn btn-primary btn-block">
               Crear puesto en 1 foto
             </button>
@@ -229,6 +232,7 @@
       <section id="seller-share-card" class="card share-card hidden">
         <h2>Puesto publicado</h2>
         <p class="muted small">Comparte este enlace o imprime el QR para tu mesa:</p>
+        <p class="muted small"><strong>Modo demo:</strong> los cobros de prueba ($0.01 MXN) llegan a la cuenta demo de Fiao en pey.</p>
         <div class="share-row">
           <input id="share-url-input" type="text" readonly>
           <button id="copy-share-url-btn" type="button" class="btn btn-secondary">Copiar link</button>
@@ -316,7 +320,7 @@
 
   <footer class="site-footer">
     <p>Fiao · Proyecto independiente hecho para Hackatón México. No es un producto oficial de pey ni de Banco de México.</p>
-    <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi.</p>
+    <p>Modo demo: los cobros son de $0.01 MXN reales vía CoDi a la cuenta de pruebas de Fiao (en producción cada vendedor conecta su propia cuenta).</p>
     <p><a href="/privacidad" class="site-footer-link">Aviso de privacidad</a></p>
   </footer>
 
@@ -404,7 +408,7 @@
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#1E8E5A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
-          <span>Pagas directo al vendedor, sin comisión</span>
+          <span>Pagas directo vía CoDi, sin comisión</span>
         </p>
 
         <div class="cobro-footer-meta">

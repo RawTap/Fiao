@@ -547,6 +547,11 @@ input[type="file"] {
   margin: 0 auto;
 }
 
+.create-demo-note {
+  margin: 0;
+  line-height: 1.4;
+}
+
 .file-dropzone {
   position: relative;
   display: flex;
